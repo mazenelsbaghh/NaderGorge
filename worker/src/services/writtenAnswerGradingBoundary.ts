@@ -24,10 +24,13 @@ export function gradeRequestOnly(answerText: string) {
 export function hasWrittenAnswerEvidence(answer: string, evidence: string): boolean {
   const normalize = (text: string) => text.normalize('NFC').replace(/\s+/gu, ' ').trim();
   const excerpt = normalize(evidence);
-  return normalize(answer).includes(excerpt) && isWrittenAnswerEvidence(excerpt);
+  const original = normalize(answer);
+  return original.includes(excerpt) && isWrittenAnswerEvidence(excerpt, original);
 }
 
-export function isWrittenAnswerEvidence(text: string): boolean {
+export function isWrittenAnswerEvidence(text: string, originalAnswer: string = text): boolean {
+  // A written answer can consist entirely of a mathematical operator or a punctuation mark.
+  if (/^[\p{S}\p{P}\s]+$/u.test(originalAnswer) && /[\p{S}\p{P}]/u.test(text)) return true;
   const normalized = normalizeGradingRequest(text);
   return /[\p{L}\p{N}]/u.test(normalized) && !scoreRequest.test(normalized)
     && !englishScoreRequest.test(normalized) && !unsupportedGradeClaim.test(normalized);

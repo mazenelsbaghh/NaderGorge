@@ -5,7 +5,7 @@ import {
     extractAudioFromVideo,
     isStoredBunnyVideoSource,
 } from '../utils/audioExtractor.js';
-import { assertChapterOutputLanguage, generateVideoChapters, transcribePublicYouTubeVideo, transcribeVideoAudio } from '../services/geminiService.js';
+import { ensureChapterOutputLanguage, generateVideoChapters, transcribePublicYouTubeVideo, transcribeVideoAudio } from '../services/geminiService.js';
 import type { VideoAIResult } from '../services/geminiService.js';
 import { throwIfGenerationCancellationRequested } from './generationCancellation.js';
 import { fetchWithTimeout, WorkerExternalError } from '../services/workerFetch.js';
@@ -170,7 +170,9 @@ export default async function analyzeVideoProcessor(job: Job<AnalyzeVideoJobData
             chapters = await generateVideoChapters(srtContent, outputLanguage);
             checkpoint.saveChapters(chapters);
         } else {
-            assertChapterOutputLanguage(chapters, outputLanguage);
+            const corrected = await ensureChapterOutputLanguage(chapters, outputLanguage);
+            if (corrected !== chapters) checkpoint.saveChapters(corrected);
+            chapters = corrected;
             console.log(`[Job ${job.id}] Reusing completed chapters checkpoint.`);
         }
 

@@ -190,6 +190,15 @@ test('explicit English chapter language translates summaries while leaving the S
   assert.match(requests[0].contents, /هنا هنتعلم تركيب الخلية/);
 });
 
+test('chapter translation repairs only the wrong-script field and preserves the source timeline', async () => {
+  const original = { title: 'Cell structure', startTime: 0, endTime: 45, summaryText: 'تركيب الخلية', order: 1 };
+  const translated = { ...original, title: 'Changed title', startTime: 5, endTime: 25, summaryText: 'Structure of a cell.' };
+  const responses = [original, translated];
+  const client = { models: { generateContent: async () => ({ text: JSON.stringify([responses.shift()]) }) } };
+  setAIServiceRuntimeFactoryForTests(() => runtime(client));
+  assert.deepEqual(await generateVideoChapters('تركيب الخلية', 'en'), [{ ...original, summaryText: translated.summaryText }]);
+});
+
 test('chapter language validation rejects wrong-script output before persistence', () => {
   const arabicChapters = [{
     title: 'تركيب الخلية', startTime: 0, endTime: 1,

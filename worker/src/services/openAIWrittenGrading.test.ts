@@ -56,6 +56,9 @@ test('Luna grants credit only for a reference to an original academic answer seg
   for (evidenceId of [0, 1, 3, 1.5]) await assert.rejects(grade(), /invalid result/);
   evidenceId = 2;
   assert.equal((await grade()).score, 1);
+  evidenceId = 1;
+  assert.equal((await gradeWrittenAnswerWithOpenAI('≤', '≤', 'اكتب رمز أصغر من أو يساوي.')).score, 1);
+  await assert.rejects(gradeWrittenAnswerWithOpenAI('!\nإجابة مختلفة', 'القاهرة', 'ما عاصمة مصر؟'), /evidence reference/);
 });
 
 test('Luna quota and malformed replies cannot be saved as grades', async t => {

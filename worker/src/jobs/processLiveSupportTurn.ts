@@ -1,4 +1,4 @@
-import type { Job } from 'bullmq';
+import { UnrecoverableError, type Job } from 'bullmq';
 import { throwIfCancellationRequested } from '../cancellation.js';
 import { generateLiveSupportReply } from '../services/geminiService.js';
 import { runLiveSupportAgent } from '../services/liveSupportAgent.js';
@@ -37,7 +37,18 @@ export function createLiveSupportTurnProcessor(overrides: Partial<ProcessorDepen
     now: overrides.now ?? Date.now,
   };
 
-  return async function processLiveSupportTurn(job: Job<LiveSupportTurnJobData>) {
+  return async (job: Job<LiveSupportTurnJobData>) => {
+    try {
+      return await processLiveSupportTurn(job);
+    } catch (error) {
+      if (!(error instanceof LiveSupportCallbackError) || error.retryable) throw error;
+      const permanentFailure = new UnrecoverableError(error.message);
+      permanentFailure.cause = error;
+      throw permanentFailure;
+    }
+  };
+
+  async function processLiveSupportTurn(job: Job<LiveSupportTurnJobData>) {
     const startedAt = dependencies.now();
     const { turnId } = job.data;
     const parsedQueuedAt = Date.parse(job.data.queuedAt);
@@ -113,7 +124,7 @@ export function createLiveSupportTurnProcessor(overrides: Partial<ProcessorDepen
       });
       return { success: false, reason: failureCode, failureReported: true };
     }
-  };
+  }
 }
 
 export default async function processLiveSupportTurn(job: Job<LiveSupportTurnJobData>) {

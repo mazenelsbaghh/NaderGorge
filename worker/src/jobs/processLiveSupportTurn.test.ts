@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Job } from 'bullmq';
+import { UnrecoverableError, type Job } from 'bullmq';
 import { createLiveSupportTurnProcessor, type LiveSupportTurnJobData } from './processLiveSupportTurn.js';
 import { LiveSupportCallbackError, type LiveSupportCallbackClient } from '../services/liveSupportCallbackClient.js';
 import type { LiveSupportClaimContext } from '../services/liveSupportAgent.js';
@@ -47,6 +47,13 @@ test('callback retry reuses persisted completion and never repeats inference', a
   await processor(job);
   assert.equal(inferenceCalls, 1);
   assert.equal(completionCalls, 2);
+
+  for (const status of [400, 409]) {
+    callbacks.complete = async () => { throw new LiveSupportCallbackError('CALLBACK_REJECTED', false, status); };
+    await assert.rejects(() => processor(job), (error: unknown) =>
+      error instanceof UnrecoverableError && error.message.endsWith(String(status)));
+  }
+  assert.equal(inferenceCalls, 1);
 });
 
 test('inference failures send stable safe codes without raw errors', async () => {

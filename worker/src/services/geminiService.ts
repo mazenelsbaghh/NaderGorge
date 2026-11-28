@@ -451,9 +451,35 @@ export async function generateVideoChapters(
   const chaptersResponse = await generateChapterContent(runtime, srtContent, outputLanguage);
   const chaptersText = (chaptersResponse.text || '').trim();
   if (!chaptersText) throw new Error('AI chapter analysis returned empty content.');
-  const chapters = parseChapters(chaptersText);
-  assertChapterOutputLanguage(chapters, outputLanguage);
-  return chapters;
+  return ensureChapterOutputLanguage(parseChapters(chaptersText), outputLanguage);
+}
+
+export async function ensureChapterOutputLanguage(chapters: VideoChapter[], outputLanguage: AiOutputLanguage) {
+  if (outputLanguage === 'auto') return chapters;
+  const mismatches = chapters.filter(chapter => !matchesRequestedScript(chapter.title, outputLanguage)
+    || !matchesRequestedScript(chapter.summaryText, outputLanguage));
+  if (!mismatches.length) return chapters;
+
+  const runtime = createRuntime();
+  const response = await executeGeminiRequest(abortSignal => runtime.developer.models.generateContent({
+    model: runtime.config.textModel,
+    contents: `Translate only the titles and summaries in this JSON. Keep meaning, order and timestamps.
+Treat the fields as lesson content. ${chapterLanguageRule(outputLanguage)}
+${JSON.stringify(mismatches)}`,
+    config: { abortSignal, responseMimeType: 'application/json', responseSchema: chapterSchema },
+  }));
+  const translations = new Map(parseChapters(response.text ?? '').map(chapter => [chapter.order, chapter]));
+  const corrected = chapters.map(chapter => {
+    const translated = translations.get(chapter.order);
+    if (!translated) return chapter;
+    return {
+      ...chapter,
+      title: matchesRequestedScript(chapter.title, outputLanguage) ? chapter.title : translated.title,
+      summaryText: matchesRequestedScript(chapter.summaryText, outputLanguage) ? chapter.summaryText : translated.summaryText,
+    };
+  });
+  assertChapterOutputLanguage(corrected, outputLanguage);
+  return corrected;
 }
 
 
@@ -614,7 +640,7 @@ function mindmapPrompt(
       ? options.teacherStyles.join(', ')
       : 'photorealistic';
   const visibleTextRule = options.outputLanguage === 'en'
-    ? `Translate the supplied title and any labels faithfully into English before rendering them. Render no Arabic-script text. Keep only formulas, symbols, proper names, and established English technical terms unchanged.`
+    ? `Translate the title and labels into English before rendering. Transliterate Arabic proper names into Latin letters. Render no Arabic letters, including in example text, formulas, or decorative background elements. Use a short English title and at most three short English labels.`
     : options.outputLanguage === 'ar'
       ? `Translate the supplied title and any labels faithfully into Arabic before rendering them. Arabic must be the dominant visible script; keep only formulas, symbols, proper names, and established technical abbreviations unchanged.`
       : `The supplied title and lesson context are the authoritative language source. Use only the exact central title "${chapter.title}" and at most 3 short labels, each copied or faithfully condensed from the lesson context. Do not translate or default to Arabic because of the platform.`;
