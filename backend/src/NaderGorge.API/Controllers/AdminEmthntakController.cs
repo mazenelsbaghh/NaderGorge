@@ -12,6 +12,8 @@ namespace NaderGorge.API.Controllers;
 [Authorize]
 public sealed class AdminEmthntakController(IConfiguration configuration, IHttpClientFactory clients) : ControllerBase
 {
+    // The production bridge accepts signed envelopes on the encrypted cluster network.
+    private const string WireGuardBridge = "http://10.77.0.11:8397/api/massar";
     private static readonly string[] Capabilities = ["content", "review", "publish", "support", "finance", "settings"];
     public sealed record BridgeRequest(string Path, string Method, JsonElement? Body);
 
@@ -37,7 +39,7 @@ public sealed class AdminEmthntakController(IConfiguration configuration, IHttpC
         if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var actor)) return Unauthorized();
         var apiUrl = configuration["EmthntakAdmin:ApiUrl"];
         var keyFile = configuration["EmthntakAdmin:KeyFile"];
-        if (!SafeAddress(apiUrl) || string.IsNullOrWhiteSpace(keyFile))
+        if ((!SafeAddress(apiUrl) && apiUrl != WireGuardBridge) || string.IsNullOrWhiteSpace(keyFile))
             return StatusCode(503, new { error = "ربط امتحاناتك لم يُعد بعد." });
         string key;
         try { key = (await System.IO.File.ReadAllTextAsync(keyFile, ct)).Trim(); }
@@ -51,7 +53,7 @@ public sealed class AdminEmthntakController(IConfiguration configuration, IHttpC
         var signature = Convert.ToHexString(HMACSHA256.HashData(Encoding.UTF8.GetBytes(key), Encoding.UTF8.GetBytes(envelope))).ToLowerInvariant();
         using var message = new HttpRequestMessage(HttpMethod.Post, apiUrl);
         message.Headers.Host = configuration["EmthntakAdmin:ApiHost"] ?? message.RequestUri!.Authority;
-        message.Headers.TryAddWithoutValidation("Origin", new Uri(apiUrl!).Scheme + "://" + message.Headers.Host);
+        message.Headers.TryAddWithoutValidation("Origin", (apiUrl == WireGuardBridge ? "https" : new Uri(apiUrl!).Scheme) + "://" + message.Headers.Host);
         message.Headers.Add("X-Massar-Signature", signature);
         message.Content = JsonContent.Create(new { envelope });
         try {

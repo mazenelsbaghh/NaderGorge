@@ -68,6 +68,10 @@ services:
         required: false
     image: ${MASSAR_BACKEND_IMAGE:?MASSAR_BACKEND_IMAGE is required}
     environment:
+      EmthntakAdmin__FrameUrl: https://admin.massar-academy.net/emthntak-panel/admin
+      EmthntakAdmin__ApiUrl: http://10.77.0.11:8397/api/massar
+      EmthntakAdmin__ApiHost: emthntak.massar-academy.net
+      EmthntakAdmin__KeyFile: /app/App_Data/private/emthntak/bridge.key
       Cluster__NodeId: ${MASSAR_NODE_ID}
       Cluster__ReleaseId: ${MASSAR_RELEASE_ID}
       AiMediaRelay__Secret: ${AI_MEDIA_RELAY_SECRET:?AI_MEDIA_RELAY_SECRET is required}
@@ -233,6 +237,24 @@ services:
       APP_SURFACE: assistant
       NEXT_PUBLIC_APP_SURFACE: assistant
 
+  emthntak-panel:
+    # Built from the independent Emthntak frontend with /emthntak-panel as its base path.
+    image: 10.77.0.13:5443/emthntak/management@sha256:c707659664e5c71f33ff89d6633f881e994c1dca37635e4eac0134d270bf6454
+    init: true
+    restart: unless-stopped
+    read_only: true
+    networks: [emthntak_ui]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs:
+      - /tmp:size=32m,mode=1777
+      - /app/.next/cache:size=32m,uid=1000,gid=1000
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/emthntak-panel/admin').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+
   gateway:
     <<: *app-defaults
     image: nginx:1.27.5-alpine
@@ -254,6 +276,8 @@ services:
       - ${MASSAR_RELEASE_ROOT:?MASSAR_RELEASE_ROOT is required}/deploy/production/config/nginx/massar-node.conf.template:/etc/nginx/templates/default.conf.template:ro
       - /srv/massar-shared/public:/var/www/assets:ro
     depends_on:
+      emthntak-panel:
+        condition: service_healthy
       landing:
         condition: service_healthy
       student:
@@ -267,6 +291,7 @@ services:
       backend:
         condition: service_healthy
     networks:
+      emthntak_ui: {}
       massar_app:
         ipv4_address: 172.29.0.10
     healthcheck:
@@ -277,6 +302,8 @@ services:
       start_period: 15s
 
 networks:
+  emthntak_ui:
+    internal: true
   massar_repair_internal:
     external: true
     name: massar-repair-internal

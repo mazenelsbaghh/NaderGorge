@@ -121,6 +121,23 @@ server {
     server_name admin.massar-academy.net;
     add_header X-Massar-Node "${MASSAR_NODE_ID}" always;
     add_header X-Massar-Release "${MASSAR_RELEASE_ID}" always;
+    # Only management documents and build-owned assets may share the admin origin.
+    location ~ ^/emthntak-panel/(admin(/[a-z0-9_-]+)*|_next/static/[a-zA-Z0-9_./%~@()\[\]-]+|assets/logo\.svg)$ {
+        limit_except GET { deny all; }
+        proxy_pass_request_headers off;
+        proxy_pass_request_body off;
+        proxy_set_header Host admin.massar-academy.net;
+        proxy_set_header Content-Length "";
+        proxy_set_header RSC $http_rsc;
+        proxy_set_header Next-Router-State-Tree $http_next_router_state_tree;
+        proxy_set_header Next-Router-Prefetch $http_next_router_prefetch;
+        proxy_set_header Next-Router-Segment-Prefetch $http_next_router_segment_prefetch;
+        proxy_hide_header Set-Cookie;
+        add_header Content-Security-Policy "frame-ancestors 'self' https://staff.massar-academy.net; object-src 'none'; base-uri 'self'" always;
+        add_header X-Content-Type-Options nosniff always;
+        proxy_pass http://emthntak-panel:3000;
+    }
+    location /emthntak-panel/ { return 404; }
     location ^~ /_next/static/ {
         proxy_pass http://admin:8738;
         add_header X-Massar-Node "${MASSAR_NODE_ID}" always;

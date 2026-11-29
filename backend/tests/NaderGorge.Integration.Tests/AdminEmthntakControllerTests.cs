@@ -18,15 +18,18 @@ public class AdminEmthntakControllerTests
         Assert.IsType<ForbidResult>(await controller.ForwardRequest(new("me", "GET", null), default));
     }
 
-    [Fact]
-    public async Task ForwardedEnvelopeBindsCurrentStaffIdentityAndOnlyGrantedCapabilities()
+    [Theory]
+    [InlineData("http://127.0.0.1:8080/api/massar", "http://admin.localhost:8080", "admin.localhost:8080")]
+    [InlineData("http://10.77.0.11:8397/api/massar", "https://emthntak.massar-academy.net", "emthntak.massar-academy.net")]
+    public async Task ForwardedEnvelopeBindsCurrentStaffIdentityAndOnlyGrantedCapabilities(string endpoint, string origin, string host)
     {
         var keyFile = Path.GetTempFileName();
         const string key = "test-only-bridge-key-with-at-least-32-bytes";
         await File.WriteAllTextAsync(keyFile, key);
         try {
             var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string,string?> {
-                ["EmthntakAdmin:ApiUrl"] = "http://127.0.0.1:8080/api/massar",
+                ["EmthntakAdmin:ApiUrl"] = endpoint,
+                ["EmthntakAdmin:ApiHost"] = host,
                 ["EmthntakAdmin:KeyFile"] = keyFile
             }).Build();
             using var handler = new RecordingHandler();
@@ -34,6 +37,7 @@ public class AdminEmthntakControllerTests
             var controller = Controller([new("permission", "emthntak.finance"), new("permission", "content.manage")], configuration, new ClientFactory(client));
             var response = Assert.IsType<ContentResult>(await controller.ForwardRequest(new("v3/admin/overview", "GET", null), default));
             Assert.Equal(200, response.StatusCode);
+            Assert.Equal(origin, handler.Origin);
             using var body = JsonDocument.Parse(handler.Body!);
             var envelope = body.RootElement.GetProperty("envelope").GetString()!;
             Assert.Equal(Convert.ToHexString(HMACSHA256.HashData(Encoding.UTF8.GetBytes(key), Encoding.UTF8.GetBytes(envelope))).ToLowerInvariant(), handler.Signature);
@@ -49,8 +53,9 @@ public class AdminEmthntakControllerTests
     };
     private sealed class ClientFactory(HttpClient client) : IHttpClientFactory { public HttpClient CreateClient(string name) => client; }
     private sealed class RecordingHandler : HttpMessageHandler {
-        public string? Body, Signature;
+        public string? Body, Signature, Origin;
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken cancellationToken) {
+            Origin=request.Headers.GetValues("Origin").Single();
             Body=await request.Content!.ReadAsStringAsync(cancellationToken);
             Signature=request.Headers.GetValues("X-Massar-Signature").Single();
             return new(HttpStatusCode.OK) { Content = new StringContent("{\"permissions\":[\"finance\"]}") };
