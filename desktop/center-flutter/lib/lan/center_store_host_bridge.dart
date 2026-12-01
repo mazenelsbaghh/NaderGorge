@@ -205,6 +205,22 @@ class CenterStoreHostBridge {
             'exportRevision': page.exportRevision,
             'nextCursor': page.nextCursor,
           };
+        } else if (request.uri.path == '/api/absence-recipients' &&
+            request.method == 'POST') {
+          final ids = (await _body(request))['studentIds'];
+          if (ids is! List ||
+              ids.length > 32 ||
+              ids.any((id) => id is! String || id.isEmpty || id.length > 256)) {
+            throw const FormatException('Invalid absence recipients');
+          }
+          final active = await store.activeAbsenceRecipientsLan(
+            session.staffId,
+            ids.cast<String>(),
+          );
+          if (!identical(_session(request, deviceId), session)) {
+            throw const LanAuthorizationException('تغيّرت جلسة الموظف.');
+          }
+          result = {'active': active.toList()};
         } else if (request.uri.path == '/api/exam-monitor' &&
             request.method == 'POST') {
           final snapshot = ExamMonitorSnapshot.fromJson(await _body(request));

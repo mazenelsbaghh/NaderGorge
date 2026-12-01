@@ -75,6 +75,14 @@ extension CenterStoreLanHost on CenterStore {
     }, zoneValues: {_lanActorKey: user});
   }
 
+  Future<Set<String>> activeAbsenceRecipientsLan(
+    String staffId,
+    List<String> studentIds,
+  ) => runZoned(
+    () => activeAbsenceRecipients(studentIds),
+    zoneValues: {_lanActorKey: _lanUser(staffId)},
+  );
+
   Future<void> publishExamMonitorLan({
     required String deviceId,
     required String staffId,

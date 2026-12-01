@@ -72,7 +72,7 @@ func (c *whatsappCloud) saveCenterBatch(body M) (M, error) {
 		clean = append(clean, item)
 	}
 	id := token()
-	snapshot := M{"id": id, "title": title, "messageKind": messageKind, "records": clean}
+	snapshot := M{"id": id, "title": title, "messageKind": messageKind, "records": clean, "hostId": str(body["hostId"])}
 	_, err := c.app.db.sql.Exec(`INSERT INTO whatsapp_center_batches(id,title,payload,created_at) VALUES(?,?,?,?)`, id, title, encode(snapshot), now())
 	return M{"batchId": id, "count": len(clean)}, err
 }
@@ -116,7 +116,7 @@ func (c *whatsappCloud) reportData(body M) (M, error) {
 		if row["score"] != nil {
 			fields["result"] = fmt.Sprintf("%v من %v", fields["score"], fields["maximum"])
 		}
-		return M{"attempt": M{"id": row["id"], "name": row["name"], "code": row["code"], "phone": row["phone"], "score": row["score"], "maximum": row["maximum"]}, "guardianPhone": row["guardianPhone"], "exam": M{"id": id, "config": M{"title": batch["title"]}}, "centerFields": fields}, nil
+		return M{"attempt": M{"id": row["id"], "name": row["name"], "code": row["code"], "phone": row["phone"], "score": row["score"], "maximum": row["maximum"]}, "guardianPhone": row["guardianPhone"], "exam": M{"id": id, "config": M{"title": batch["title"]}}, "centerFields": fields, "centerHostId": batch["hostId"], "centerMessageKind": batch["messageKind"]}, nil
 	}
 	return nil, fail("الطالب غير موجود في التقرير المختار", 404)
 }

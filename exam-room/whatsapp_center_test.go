@@ -152,3 +152,114 @@ func TestWhatsAppRetiredImportedVersionIsRejectedBeforeSavingOrContactingMeta(t 
 		t.Fatal("stored retired configuration must require an explicit upgrade", err)
 	}
 }
+
+func TestQueuedCenterAbsenceChecksEachStudentAgainOnRetry(t *testing.T) {
+	c, _ := reportCloudFixture(t)
+	c.batchGap = time.Millisecond
+	tmpl := M{"id": "abs", "name": "absence", "status": "APPROVED", "language": "ar", "category": "UTILITY", "components": []any{M{"type": "BODY", "text": "غائب عن الحصة"}}}
+	_, err := c.app.db.sql.Exec("UPDATE app_settings SET value=? WHERE key='whatsapp_cloud_templates'", encode(M{"templates": []M{tmpl}, "syncedAt": now(), "phoneNumberId": "123456", "businessAccountId": "654321"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := []any{"active", "suspended", "suspended-on-retry"}
+	records := []any{}
+	for i, id := range ids {
+		records = append(records, M{"id": id, "studentId": id, "code": id, "name": id, "phone": "01000000000", "guardianPhone": []string{"01100000001", "01100000002", "01100000003"}[i], "attendance": "غائب"})
+	}
+	batch, err := c.saveCenterBatch(M{"title": "old lesson", "records": records}) // existing batches may lack hostId
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := M{"templateId": "abs", "mappings": []any{}, "centerBatchId": batch["batchId"], "attemptIds": ids, "recipientKind": "guardian"}
+	preview, err := c.preview(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	items := []any{}
+	for _, row := range preview["items"].([]M) {
+		items = append(items, M{"attemptId": row["attemptId"], "fingerprint": row["fingerprint"]})
+	}
+	req["items"] = items
+	var accepted, limited atomic.Int32
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var data M
+		if err := json.NewDecoder(r.Body).Decode(&data); err != nil {
+			t.Error(err)
+			return
+		}
+		switch data["to"] {
+		case "201100000001":
+			accepted.Add(1)
+			json.NewEncoder(w).Encode(M{"messages": []M{{"id": "accepted"}}})
+		case "201100000003":
+			limited.Add(1)
+			w.WriteHeader(http.StatusTooManyRequests)
+			json.NewEncoder(w).Encode(M{"error": M{"code": 130429}})
+		default:
+			t.Error("excluded recipient reached provider")
+		}
+	}))
+	defer provider.Close()
+	c.baseURL = provider.URL
+	c.client = provider.Client()
+	if _, err = c.enqueueReports(context.Background(), req); err != nil {
+		t.Fatal(err)
+	}
+	decided := map[string]int{}
+	deadline := time.Now().Add(8 * time.Second)
+	for decided["active"]+decided["suspended"]+decided["suspended-on-retry"] < 4 {
+		if time.Now().After(deadline) {
+			t.Fatal("missing send-time check", decided)
+		}
+		for _, check := range c.app.absenceChecks.list() {
+			id := str(check["studentId"])
+			decided[id]++
+			active := id == "active" || (id == "suspended-on-retry" && decided[id] == 1)
+			if err := c.app.absenceChecks.resolve(M{"hostId": "test-host", "decisions": M{str(check["requestId"]): active}}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		time.Sleep(time.Millisecond)
+	}
+	waitReportQueue(t, c)
+	jobs, err := c.jobs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	job := jobs["items"].([]M)[0]
+	if job["processed"] != 3 || job["accepted"] != 1 || job["failed"] != 0 || job["state"] != "completed" || accepted.Load() != 1 || limited.Load() != 1 {
+		t.Fatal(job, accepted.Load(), limited.Load())
+	}
+}
+
+func TestAbsenceDecisionCannotOutliveItsRequestOrComeFromAnotherHost(t *testing.T) {
+	var checks centerAbsenceChecks
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { _, err := checks.check(ctx, "student", "original"); done <- err }()
+	deadline := time.Now().Add(time.Second)
+	for len(checks.list()) == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("no pending check")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	requestID := str(checks.list()[0]["requestId"])
+	if err := checks.resolve(M{"hostId": "other", "decisions": M{requestID: true}}); err != nil {
+		t.Fatal(err)
+	}
+	if len(checks.list()) != 1 {
+		t.Fatal("foreign decision consumed the request")
+	}
+	cancel()
+	if err := <-done; err != context.Canceled {
+		t.Fatalf("cancelled dispatch: %v", err)
+	}
+	if err := checks.resolve(M{"hostId": "original", "decisions": M{requestID: true}}); err != nil {
+		t.Fatal(err)
+	}
+	if len(checks.list()) != 0 {
+		t.Fatal("stale decision restored a cancelled dispatch")
+	}
+}

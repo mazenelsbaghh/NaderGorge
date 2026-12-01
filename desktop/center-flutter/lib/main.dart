@@ -505,10 +505,15 @@ class _CenterAppState extends State<CenterApp> {
       if (!authorized()) {
         throw const CenterException('تغيّرت جلسة الموظف. أعد فتح التقرير.');
       }
+      if (controller.state['absenceChecks'] is! List &&
+          report.whatsAppRecords.any((row) => row['attendance'] == 'غائب')) {
+        throw const CenterException('حدّث محرك السنتر قبل إرسال رسائل الغياب.');
+      }
       final batch = await controller.engine
           .request('/api/whatsapp/center/batches', {
             'title': report.title,
             'records': report.whatsAppRecords,
+            'hostId': controller.store.academicCatalogHostId,
             'messageKind': report.whatsAppMessageKind,
           });
       if (!authorized() || !context.mounted) {

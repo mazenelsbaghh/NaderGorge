@@ -322,6 +322,53 @@ void main() {
   );
 
   test(
+    'suspending after closing excludes only the WhatsApp absence recipient',
+    () async {
+      await store.closeSession(session.id);
+      final oldReport = report();
+      expect(
+        oldReport.whatsAppRecords.map((row) => row['studentId']),
+        contains(unrecorded.id),
+      );
+      await store.suspendStudent(studentId: unrecorded.id, reason: 'test');
+      expect(
+        report().whatsAppRecords.map((row) => row['studentId']),
+        isNot(contains(unrecorded.id)),
+      );
+      expect(
+        await store.activeAbsenceRecipients([
+          first.id,
+          unrecorded.id,
+          'unknown',
+        ]),
+        {first.id},
+      );
+      expect(
+        store
+            .academicAttendanceForSession(session.id)
+            .singleWhere((record) => record.studentId == unrecorded.id)
+            .status,
+        AttendanceStatus.absent,
+      );
+      final historical = CenterReports.build(
+        store,
+        CenterReportKind.attendance,
+        CenterReportFilter(studentId: unrecorded.id, sessionId: session.id),
+      );
+      expect(historical.rows, hasLength(1));
+      expect(historical.whatsAppRecords, isEmpty);
+      await store.reactivateStudent(unrecorded.id);
+      expect(await store.activeAbsenceRecipients([unrecorded.id]), {
+        unrecorded.id,
+      });
+      expect(
+        report().whatsAppRecords.map((row) => row['studentId']),
+        contains(unrecorded.id),
+      );
+    },
+  );
+
+  test(
     'another named assessment cannot leak into the selected followup and stale class scopes reject',
     () async {
       final otherExam = await store.saveAcademicActivity(

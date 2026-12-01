@@ -23,6 +23,7 @@ class _ExamEngine implements ExamEngine {
     'attempts': <Map<String, dynamic>>[],
     'results': <Map<String, dynamic>>[],
   };
+  final absenceDecisions = <Map<String, dynamic>>[];
   final acknowledgments = <Map<String, dynamic>>[];
   final standalonePages = <Map<String, dynamic>>[];
   final academicCatalogs = <Map<String, dynamic>>[];
@@ -64,6 +65,9 @@ class _ExamEngine implements ExamEngine {
         if (stateRequested?.isCompleted == false) stateRequested!.complete();
         await releaseState?.future;
         return jsonDecode(jsonEncode(snapshot)) as Map<String, dynamic>;
+      case '/api/center/absence-checks':
+        absenceDecisions.add(body!);
+        return {'ok': true};
       case '/api/center/catalog':
         academicCatalogs.add(
           jsonDecode(jsonEncode(body)) as Map<String, dynamic>,
@@ -345,6 +349,22 @@ void main() {
     'maxScore': 10,
     'status': status,
   };
+
+  test(
+    'dispatch decisions use current student status and match each request',
+    () async {
+      engine.snapshot['absenceChecks'] = [
+        {'requestId': 'first', 'studentId': students.first.id},
+        {'requestId': 'second', 'studentId': students.last.id},
+      ];
+      await store.suspendStudent(studentId: students.first.id, reason: 'test');
+      await controller.refresh();
+      expect(engine.absenceDecisions.single, {
+        'hostId': store.academicCatalogHostId,
+        'decisions': {'first': false, 'second': true},
+      });
+    },
+  );
 
   test(
     'academic catalog follows committed changes after unchanged polls',

@@ -74,6 +74,7 @@ class _WhatsAppPageState extends State<WhatsAppPage> {
         examId: _examId,
         homeworkId: _homeworkId,
       ),
+      messageKind: _messageKind,
     );
   }
 

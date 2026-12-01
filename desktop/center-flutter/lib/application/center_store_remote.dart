@@ -65,6 +65,21 @@ class _RemoteCenterStore extends CenterStore {
   }
 
   @override
+  Future<Set<String>> activeAbsenceRecipients(List<String> studentIds) async {
+    final session = _staffSession;
+    if (session == null || !remoteConnected) {
+      throw const CenterException('اتصل بالرئيسي للتحقق من حالة الطالب.');
+    }
+    final reply = await transport.post('/api/absence-recipients', {
+      'studentIds': studentIds,
+    }, staffSession: session);
+    if (_staffSession != session) {
+      throw const CenterException('تغيّرت جلسة الموظف أثناء فحص المستلمين.');
+    }
+    return (reply['active'] as List).cast<String>().toSet();
+  }
+
+  @override
   bool get isRemote => true;
   @override
   bool get remoteConnected => _connected;

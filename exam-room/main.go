@@ -36,6 +36,7 @@ type app struct {
 	diagnostics            *diagnosticRecorder
 	centerIntegrated       bool
 	centerManualEntry      bool
+	absenceChecks          centerAbsenceChecks
 	centerAccess           centerBrowserAccess
 }
 
@@ -384,6 +385,7 @@ func (a *app) adminAPI(w http.ResponseWriter, r *http.Request) error {
 		if r.Method == "GET" && path == "/api/center/state" {
 			v, e := a.db.centerState()
 			if e == nil {
+				v["absenceChecks"] = a.absenceChecks.list()
 				a.renewCenterBrowserLease()
 				jsonOut(w, v)
 			}
@@ -396,6 +398,9 @@ func (a *app) adminAPI(w http.ResponseWriter, r *http.Request) error {
 			}
 			var v M
 			switch path {
+			case "/api/center/absence-checks":
+				e = a.absenceChecks.resolve(body)
+				v = M{"ok": e == nil}
 			case "/api/center/catalog":
 				v, e = a.db.saveCenterCatalog(body)
 			case "/api/center/standalone-rooms":

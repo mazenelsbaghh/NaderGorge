@@ -349,6 +349,19 @@ void main() {
   tearDown(() async => h.close());
 
   test(
+    'absence dispatch checks the host even with a stale secondary roster',
+    () async {
+      final id = h.student.id;
+      expect(await h.remote.activeAbsenceRecipients([id]), {id});
+      await h.host.suspendStudent(studentId: id, reason: 'test');
+      expect(h.remote.studentById(id)!.isSuspended, isFalse);
+      expect(await h.remote.activeAbsenceRecipients([id]), isEmpty);
+      await h.host.reactivateStudent(id);
+      expect(await h.remote.activeAbsenceRecipients([id]), {id});
+    },
+  );
+
+  test(
     'paired secondary publishes standalone pages without changing host finances and only host can approve',
     () async {
       final month = await h.host.saveStudyMonth(

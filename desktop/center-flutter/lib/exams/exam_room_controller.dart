@@ -513,6 +513,28 @@ class ExamRoomController extends ChangeNotifier {
     } while (cursor != null);
   }
 
+  Future<void> _answerAbsenceChecks(
+    CenterStore source,
+    List<Map<String, dynamic>> checks,
+    bool Function() stillAuthorized,
+  ) async {
+    try {
+      final ids = checks.map((check) => check['studentId'] as String).toSet();
+      final active = await source.activeAbsenceRecipients(ids.toList());
+      if (!stillAuthorized() || !canSync) return;
+      await engine.request('/api/center/absence-checks', {
+        'hostId': source.academicCatalogHostId,
+        'decisions': {
+          for (final check in checks)
+            check['requestId'] as String: active.contains(check['studentId']),
+        },
+      });
+    } catch (failure, stack) {
+      // An unanswered send check expires in the engine; exam sync can continue.
+      reportProblem(failure, stack, operation: 'whatsapp.absence_recipients');
+    }
+  }
+
   Future<void> refresh() async {
     if (_authorized && !canAdmin) _storeChanged();
     if (_disposed || _busy || !engine.running || !canAdmin) return;
@@ -542,6 +564,11 @@ class ExamRoomController extends ChangeNotifier {
       }
       error = null;
       if (!canSync) return;
+      final checks = _rows(next['absenceChecks']);
+      if (checks.isNotEmpty) {
+        await _answerAbsenceChecks(activeStore, checks, stillAuthorized);
+        if (!stillAuthorized() || !canSync) return;
+      }
       if (next['standaloneExportProtocol'] == 1) {
         await _publishStandaloneRooms(activeStore, stillAuthorized);
         if (!stillAuthorized() || !canSync) return;

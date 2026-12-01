@@ -1107,6 +1107,11 @@ class _ReportContext {
     return CenterReportData(
       title: 'الحضور والغياب',
       whatsAppRecords: records
+          .where(
+            (record) =>
+                statusFor(record) != AttendanceStatus.absent ||
+                !students[record.studentId]!.isSuspended,
+          )
           .map(
             (record) => _messageRecord(
               students[record.studentId]!,

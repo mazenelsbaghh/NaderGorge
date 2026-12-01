@@ -592,6 +592,18 @@ class CenterStore extends ChangeNotifier {
   bool get isClientWorkspace => false;
   bool get remoteConnected => true;
   bool get supportsLiveRefresh => false;
+  Future<Set<String>> activeAbsenceRecipients(List<String> studentIds) async {
+    late Set<String> active;
+    await _exclusive(() async {
+      _require(canAssess);
+      active = {
+        for (final id in studentIds)
+          if (studentById(id)?.isSuspended == false) id,
+      };
+    }, operation: 'whatsapp.absence_recipients');
+    return active;
+  }
+
   Future<void> refreshRemote({bool waitForChanges = false}) async {}
   Future<void> prepareLanSwitch() async {}
   void _notifyLanCommit() => notifyListeners();

@@ -177,6 +177,7 @@ type reportOutcome struct {
 	item       any
 	record     M
 	retryable  bool
+	excluded   bool
 	retryAfter time.Duration
 	err        error
 }
@@ -193,6 +194,7 @@ func (c *whatsappCloud) sendJobBatch(body M, items []any) <-chan reportOutcome {
 			if reply != nil {
 				outcome.record, _ = reply["record"].(M)
 				outcome.retryable = reply["retryable"] == true
+				outcome.excluded = reply["excluded"] == true
 				outcome.retryAfter = time.Duration(intv(reply["retryAfterSeconds"])) * time.Second
 			}
 			outcomes <- outcome
@@ -237,6 +239,8 @@ func (c *whatsappCloud) runReportJob(id string, body M) {
 				accepted, failed := 0, 0
 				if outcome.err == nil && str(outcome.record["state"]) == "accepted" {
 					accepted = 1
+				} else if outcome.err == nil && outcome.excluded {
+					message = "تم تخطّي مستلمين لم يعودوا ضمن الطلاب النشطين."
 				} else {
 					failed = 1
 				}
