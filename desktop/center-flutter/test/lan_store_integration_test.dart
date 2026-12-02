@@ -5,6 +5,7 @@ import 'package:crypto/crypto.dart' as crypto;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:massar_center/application/academic_import_command.dart';
 import 'package:massar_center/application/center_store.dart';
+import 'package:massar_center/application/center_whatsapp_reports.dart';
 import 'package:massar_center/domain/models.dart';
 import 'package:massar_center/domain/center_exam_integration.dart';
 import 'package:massar_center/domain/center_exam_monitor.dart';
@@ -352,11 +353,28 @@ void main() {
     'absence dispatch checks the host even with a stale secondary roster',
     () async {
       final id = h.student.id;
+      final report = CenterWhatsAppReports.build(
+        h.remote,
+        CenterWhatsAppSelection(groupId: h.group.id, sessionId: h.lesson.id),
+        messageKind: 'attendance',
+      );
+      expect(report.whatsAppRecords.single['attendance'], 'لم يُسجل حضور');
       expect(await h.remote.activeAbsenceRecipients([id]), {id});
       await h.host.suspendStudent(studentId: id, reason: 'test');
       expect(h.remote.studentById(id)!.isSuspended, isFalse);
+      expect(
+        await CenterWhatsAppReports.recipientsForPreview(h.remote, report),
+        isEmpty,
+      );
       expect(await h.remote.activeAbsenceRecipients([id]), isEmpty);
       await h.host.reactivateStudent(id);
+      expect(
+        (await CenterWhatsAppReports.recipientsForPreview(
+          h.remote,
+          report,
+        )).single['studentId'],
+        id,
+      );
       expect(await h.remote.activeAbsenceRecipients([id]), {id});
     },
   );

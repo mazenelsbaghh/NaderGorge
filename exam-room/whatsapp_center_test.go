@@ -156,7 +156,7 @@ func TestWhatsAppRetiredImportedVersionIsRejectedBeforeSavingOrContactingMeta(t 
 func TestQueuedCenterAbsenceChecksEachStudentAgainOnRetry(t *testing.T) {
 	c, _ := reportCloudFixture(t)
 	c.batchGap = time.Millisecond
-	tmpl := M{"id": "abs", "name": "absence", "status": "APPROVED", "language": "ar", "category": "UTILITY", "components": []any{M{"type": "BODY", "text": "غائب عن الحصة"}}}
+	tmpl := M{"id": "abs", "name": "absence", "status": "APPROVED", "language": "ar", "category": "UTILITY", "components": []any{M{"type": "BODY", "text": "متابعة الحصة"}}}
 	_, err := c.app.db.sql.Exec("UPDATE app_settings SET value=? WHERE key='whatsapp_cloud_templates'", encode(M{"templates": []M{tmpl}, "syncedAt": now(), "phoneNumberId": "123456", "businessAccountId": "654321"}))
 	if err != nil {
 		t.Fatal(err)
@@ -164,7 +164,11 @@ func TestQueuedCenterAbsenceChecksEachStudentAgainOnRetry(t *testing.T) {
 	ids := []any{"active", "suspended", "suspended-on-retry"}
 	records := []any{}
 	for i, id := range ids {
-		records = append(records, M{"id": id, "studentId": id, "code": id, "name": id, "phone": "01000000000", "guardianPhone": []string{"01100000001", "01100000002", "01100000003"}[i], "attendance": "غائب"})
+		attendance := "غائب"
+		if id == "suspended" {
+			attendance = "لم يُسجل حضور"
+		}
+		records = append(records, M{"id": id, "studentId": id, "code": id, "name": id, "phone": "01000000000", "guardianPhone": []string{"01100000001", "01100000002", "01100000003"}[i], "attendance": attendance})
 	}
 	batch, err := c.saveCenterBatch(M{"title": "old lesson", "records": records}) // existing batches may lack hostId
 	if err != nil {

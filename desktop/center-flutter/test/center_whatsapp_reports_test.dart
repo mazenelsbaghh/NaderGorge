@@ -322,6 +322,74 @@ void main() {
   );
 
   test(
+    'group attendance excludes a student suspended two weeks before the class',
+    () async {
+      final preparedBeforeSuspension = report();
+      await store.closeSession(session.id);
+      await store.suspendStudent(studentId: unrecorded.id, reason: 'duplicate');
+      final fresh = await CenterWhatsAppReports.recipientsForPreview(
+        store,
+        preparedBeforeSuspension,
+      );
+      expect(
+        fresh.map((row) => row['studentId']),
+        unorderedEquals([first.id, second.id]),
+      );
+      await store.saveStudent(
+        Student(
+          name: unrecorded.name,
+          code: '00105',
+          phone: unrecorded.phone,
+          guardianPhone: unrecorded.guardianPhone,
+          groupIds: [group.id],
+          createdAt: DateTime.now(),
+        ),
+      );
+      final activeCopy = store.students.singleWhere(
+        (student) => student.code == '00105',
+      );
+      final later = store
+          .studentById(unrecorded.id)!
+          .suspendedAt!
+          .add(const Duration(days: 14));
+      await store.saveSession(
+        LessonSession(
+          groupId: group.id,
+          number: 2,
+          startsAt: later,
+          createdAt: later,
+        ),
+      );
+      final next = store.sessions.singleWhere((item) => item.number == 2);
+      void checkRecipients() {
+        for (final kind in ['attendance', 'followup']) {
+          final rows = CenterWhatsAppReports.build(
+            store,
+            CenterWhatsAppSelection(groupId: group.id, sessionId: next.id),
+            messageKind: kind,
+          ).whatsAppRecords;
+          expect(
+            rows
+                .where((row) => row['name'] == unrecorded.name)
+                .map((row) => row['studentId']),
+            [activeCopy.id],
+          );
+        }
+      }
+
+      checkRecipients();
+      await store.closeSession(next.id);
+      checkRecipients();
+      expect(
+        store
+            .academicAttendanceForSession(next.id)
+            .any((r) => r.studentId == unrecorded.id),
+        isFalse,
+      );
+    },
+  );
+
+  test(
     'suspending after closing excludes only the WhatsApp absence recipient',
     () async {
       await store.closeSession(session.id);

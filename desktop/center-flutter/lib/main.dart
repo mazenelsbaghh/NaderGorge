@@ -10,6 +10,7 @@ import 'package:path_provider/path_provider.dart';
 import 'application/admin_configuration.dart';
 import 'application/center_store.dart';
 import 'application/center_reports.dart';
+import 'application/center_whatsapp_reports.dart';
 import 'cloud/cloud_support_controller.dart';
 import 'cloud/app_update_controller.dart';
 import 'features/attendance/attendance_workspace.dart';
@@ -505,14 +506,26 @@ class _CenterAppState extends State<CenterApp> {
       if (!authorized()) {
         throw const CenterException('تغيّرت جلسة الموظف. أعد فتح التقرير.');
       }
+      final recipients = await CenterWhatsAppReports.recipientsForPreview(
+        controller.store,
+        report,
+      );
+      if (!authorized() || !context.mounted) {
+        throw const CenterException('تغيّرت جلسة الموظف. أعد فتح التقرير.');
+      }
+      if (recipients.isEmpty) {
+        throw const CenterException(
+          'مفيش طلاب متاحين للإرسال في الاختيار الحالي. راجع قائمة المجموعة.',
+        );
+      }
       if (controller.state['absenceChecks'] is! List &&
-          report.whatsAppRecords.any((row) => row['attendance'] == 'غائب')) {
+          recipients.any(CenterWhatsAppReports.needsAttendanceCheck)) {
         throw const CenterException('حدّث محرك السنتر قبل إرسال رسائل الغياب.');
       }
       final batch = await controller.engine
           .request('/api/whatsapp/center/batches', {
             'title': report.title,
-            'records': report.whatsAppRecords,
+            'records': recipients,
             'hostId': controller.store.academicCatalogHostId,
             'messageKind': report.whatsAppMessageKind,
           });

@@ -20,7 +20,7 @@ type centerAbsenceChecks struct {
 
 func requiresAbsenceCheck(report *preparedWhatsAppReport, body M) bool {
 	fields, ok := report.report["centerFields"].(M)
-	if !ok || fields["attendance"] != "غائب" {
+	if !ok || (fields["attendance"] != "غائب" && fields["attendance"] != "لم يُسجل حضور") {
 		return false
 	}
 	kind := str(report.report["centerMessageKind"])

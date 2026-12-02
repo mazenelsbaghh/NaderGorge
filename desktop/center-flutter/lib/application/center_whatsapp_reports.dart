@@ -20,6 +20,39 @@ class CenterWhatsAppSelection {
 }
 
 abstract final class CenterWhatsAppReports {
+  static bool _isAttendanceMessage(String kind) =>
+      kind == 'attendance' || kind == 'followup';
+
+  static bool needsAttendanceCheck(Map<String, dynamic> row) =>
+      row['attendance'] == attendanceLabel(AttendanceStatus.absent) ||
+      row['attendance'] == 'لم يُسجل حضور';
+
+  static Future<List<Map<String, dynamic>>> recipientsForPreview(
+    CenterStore store,
+    CenterReportData report,
+  ) async {
+    final rows = report.whatsAppRecords;
+    if (!_isAttendanceMessage(report.whatsAppMessageKind)) return rows;
+    final ids = rows
+        .where(needsAttendanceCheck)
+        .map((row) => row['studentId'] as String)
+        .toSet()
+        .toList();
+    if (ids.isEmpty) return rows;
+    final active = <String>{};
+    // The authenticated host endpoint accepts up to 32 students per request.
+    for (var offset = 0; offset < ids.length; offset += 32) {
+      final batch = ids.skip(offset).take(32).toList();
+      active.addAll(await store.activeAbsenceRecipients(batch));
+    }
+    return rows
+        .where(
+          (row) =>
+              !needsAttendanceCheck(row) || active.contains(row['studentId']),
+        )
+        .toList();
+  }
+
   static CenterReportData build(
     CenterStore store,
     CenterWhatsAppSelection selection, {
@@ -105,8 +138,9 @@ abstract final class CenterWhatsAppReports {
         .where(
           (student) =>
               !student.isSuspended ||
-              messageStatuses[student.id] != AttendanceStatus.absent ||
-              (messageKind != 'attendance' && messageKind != 'followup'),
+              !_isAttendanceMessage(messageKind) ||
+              messageStatuses[student.id] == AttendanceStatus.present ||
+              messageStatuses[student.id] == AttendanceStatus.makeup,
         )
         .map((student) {
           final examRecord = exams[student.id];
@@ -164,6 +198,7 @@ abstract final class CenterWhatsAppReports {
       ],
       rows: messages.map(displayRow).toList(),
       whatsAppRecords: messages,
+      whatsAppMessageKind: messageKind,
       summary: {
         'الطلاب': '${messages.length}',
         'حاضر ومعوّض':
