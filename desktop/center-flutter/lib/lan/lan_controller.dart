@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 
 import '../application/center_store.dart';
 import '../shared/problem_reporting.dart';
+import '../shared/problem_log.dart';
 import 'center_store_host_bridge.dart';
 import 'lan_discovery.dart';
 import 'lan_host_process.dart';
@@ -514,6 +515,87 @@ class LanController extends ChangeNotifier {
     await activeStore.refreshRemote(waitForChanges: waitForChanges);
     if (!activeStore.remoteConnected) {
       throw const CenterException('تعذر تأكيد الاتصال بالجهاز الرئيسي.');
+    }
+  }
+
+  /// Attach fresh, read-only evidence to the secondary's support export.
+  Future<void> recordClientDiagnostics(ProblemLog log) async {
+    final saved = _configuration?.endpoint;
+    final metrics = <String, int>{
+      'paired': _configuration?.deviceToken?.isNotEmpty == true ? 1 : 0,
+      'signedIn': activeStore.currentUser == null ? 0 : 1,
+      'connected': activeStore.remoteConnected ? 1 : 0,
+      if (saved != null)
+        'savedCableHost': saved.address == '10.77.0.10' ? 1 : 0,
+    };
+    String? address = saved?.address;
+    try {
+      final adapters = await NetworkInterface.list(
+        type: InternetAddressType.IPv4,
+      ).timeout(const Duration(seconds: 3));
+      final cable = adapters.any(
+        (nic) => nic.addresses.any((ip) => ip.address == '10.77.0.1'),
+      );
+      if (cable) address ??= '10.77.0.10';
+      metrics['adapters'] = adapters.length;
+      metrics['cableClient'] = cable ? 1 : 0;
+      await log.recordLan('lan.probe', 'adapter', metrics: metrics);
+    } catch (error) {
+      await log.recordLan(
+        'lan.probe',
+        'adapter',
+        metrics: metrics,
+        error: error,
+      );
+    }
+    if (address != null) {
+      final port = saved?.port ?? 43873;
+      try {
+        final socket = await Socket.connect(
+          address,
+          port,
+          timeout: const Duration(seconds: 3),
+        );
+        socket.destroy();
+        await log.recordLan('lan.probe', 'connect', metrics: {'port': port});
+      } catch (error) {
+        await log.recordLan(
+          'lan.probe',
+          'connect',
+          error: error,
+          metrics: {'port': port},
+        );
+      }
+    }
+    if (saved != null) {
+      final probe = LanTransport(saved, '');
+      try {
+        await probe.health().timeout(const Duration(seconds: 4));
+        await log.recordLan('lan.probe', 'identity');
+      } catch (error) {
+        await log.recordLan('lan.probe', 'identity', error: error);
+      } finally {
+        probe.close();
+      }
+    }
+    try {
+      final hosts = await _searchHosts().timeout(const Duration(seconds: 4));
+      await log.recordLan(
+        'lan.probe',
+        'discovery',
+        metrics: {
+          'hosts': hosts.length,
+          'matches': hosts
+              .where(
+                (host) =>
+                    host.hostId == saved?.hostId &&
+                    host.certificateSha256 == saved?.certificateSha256,
+              )
+              .length,
+        },
+      );
+    } catch (error) {
+      await log.recordLan('lan.probe', 'discovery', error: error);
     }
   }
 

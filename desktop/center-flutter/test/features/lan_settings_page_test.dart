@@ -1066,7 +1066,11 @@ void main() {
   testLanWidgets(
     'LAN diagnostic export works before staff login and cannot overwrite an existing file',
     (tester) async {
-      await realAsync(tester, setUpFixture);
+      await realAsync(tester, () => setUpFixture(clientOnly: true));
+      await realAsync(tester, () async {
+        await startFixture();
+        await client.pairHost(host.hostReady!.endpoint, host.pairingCode!);
+      });
       late ProblemLog log;
       final existing = File('${directory.path}/existing.txt');
       final output = File('${directory.path}/support.txt');
@@ -1119,6 +1123,18 @@ void main() {
       await settleRoutes(tester);
       final text = (await realAsync(tester, output.readAsString))!;
       expect(text, contains('SocketException'));
+      final probes = const LineSplitter()
+          .convert(text)
+          .map((line) => jsonDecode(line) as Map<String, dynamic>)
+          .where((event) => event['operation'] == 'lan.probe');
+      expect(
+        probes
+            .where((event) => event['outcome'] == 'completed')
+            .map((event) => event['stage'])
+            .toSet(),
+        containsAll(['adapter', 'connect', 'identity', 'discovery']),
+      );
+      expect(text, isNot(contains(client.configuration!.deviceToken!)));
       for (final secret in [
         'secret-token',
         'private-name',
@@ -1129,8 +1145,8 @@ void main() {
       ]) {
         expect(text, isNot(contains(secret)));
       }
-      expect(client.activeStore, same(localStore));
-      expect(localStore.currentUser, isNull);
+      expect(client.activeStore.isRemote, isTrue);
+      expect(client.activeStore.currentUser, isNull);
       expect(tester.takeException(), isNull);
     },
   );

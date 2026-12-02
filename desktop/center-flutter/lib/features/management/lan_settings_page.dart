@@ -902,6 +902,10 @@ class _LanSettingsPageState extends State<LanSettingsPage> {
         ],
       );
       if (location == null || !mounted) return;
+      if (controller.isClientOnly ||
+          controller.configuration?.mode == LanMode.client) {
+        await controller.recordClientDiagnostics(log);
+      }
       await log.exportTo(location.path);
       if (mounted) {
         await showManagementMessage(

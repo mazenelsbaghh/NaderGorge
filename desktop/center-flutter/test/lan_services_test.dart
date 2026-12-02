@@ -411,6 +411,37 @@ void main() {
     );
 
     test(
+      'a paired LAN connection reaches the host with a system proxy enabled',
+      () async {
+        final proxy = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+        var proxyConnections = 0;
+        final subscription = proxy.listen((socket) {
+          proxyConnections++;
+          socket.destroy();
+        });
+        try {
+          await HttpOverrides.runZoned(
+            () async {
+              final client = LanTransport(ready.endpoint, paired!.deviceToken);
+              try {
+                expect((await client.health())['hostId'], ready.hostId);
+                expect((await client.get('/api/state'))['ok'], true);
+              } finally {
+                client.close();
+              }
+            },
+            findProxyFromEnvironment: (uri, environment) =>
+                'PROXY 127.0.0.1:${proxy.port}',
+          );
+          expect(proxyConnections, 0);
+        } finally {
+          await subscription.cancel();
+          await proxy.close();
+        }
+      },
+    );
+
+    test(
       'host moved to another Arabic folder keeps paired client access',
       () async {
         // October 2026: each host update was extracted into a different folder.

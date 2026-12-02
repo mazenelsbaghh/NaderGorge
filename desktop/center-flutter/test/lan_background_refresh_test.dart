@@ -318,6 +318,35 @@ void main() {
     );
   }
 
+  test(
+    'host restart at the same endpoint requests a fresh staff login',
+    () async {
+      await fixture.startController();
+      final controller = fixture.controller!;
+      final pairing = controller.configuration!;
+      await fixture.gateway.stop();
+      await fixture.bridge.close();
+      fixture.bridge = await CenterStoreHostBridge.start(fixture.host);
+      await fixture.gateway.start(
+        dataDirectory: '${fixture.directory.path}/gateway',
+        upstreamUrl: 'http://127.0.0.1:${fixture.relay.port}',
+        upstreamSecret: fixture.bridge.secret,
+        name: fixture.ready.name,
+        port: fixture.ready.port,
+        discoveryPort: 0,
+      );
+
+      await controller.testConnection();
+      expect(controller.status, LanConnectionStatus.connected);
+      expect(fixture.remote.currentUser, isNull);
+      expect(fixture.remote.remoteConnected, isTrue);
+      expect(fixture.remote.students, isEmpty);
+      expect(controller.configuration!.deviceToken, pairing.deviceToken);
+      await fixture.login();
+      expect(fixture.remote.students.single.id, fixture.student.id);
+    },
+  );
+
   test('obsolete authorization error cannot sign out a newer login', () async {
     final delayed = fixture.delayState(status: 401);
     final refresh = fixture.remote.refreshRemote();

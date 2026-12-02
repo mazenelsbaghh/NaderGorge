@@ -452,13 +452,22 @@ class _RemoteCenterStore extends CenterStore {
       await _exclusive(() async {
         if (!currentInteraction()) return;
         relevant = true;
-        if (error is LanAuthorizationException) signOut();
+        if (error is LanAuthorizationException) {
+          // A reply from the paired host proves reachability even if a restart
+          // ended this employee's session. signOut clears the private snapshot.
+          _connected = !error.requiresPairing;
+          signOut();
+          return;
+        }
         if (_connected) {
           _connected = false;
           notifyListeners();
         }
       }, operation: 'lan.refresh');
-      if (!relevant) return;
+      if (!relevant ||
+          (error is LanAuthorizationException && !error.requiresPairing)) {
+        return;
+      }
       if (error is CenterException) rethrow;
       throw LanConnectionException(
         'تعذر تحديث بيانات الجهاز من الرئيسي. أعد الاتصال للمحاولة مجددًا.',

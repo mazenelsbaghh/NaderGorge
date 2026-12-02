@@ -81,6 +81,8 @@ class LanConnectionException extends CenterException {
 class LanTransport {
   LanTransport(this.endpoint, this.deviceToken) {
     _client = HttpClient(context: SecurityContext(withTrustedRoots: false));
+    // Pairing, gateway control and employee traffic all target a local IP.
+    _client.findProxy = (_) => 'DIRECT';
     _client.connectionTimeout = const Duration(seconds: 8);
     _client.badCertificateCallback = (certificate, host, port) {
       final matches =
