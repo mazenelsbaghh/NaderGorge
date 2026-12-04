@@ -151,7 +151,9 @@ try {
     finally { $env:MASSAR_LAN_TEST_EXECUTABLE = $PreviousLanTestExecutable }
     & flutter test test/features/lan_settings_page_test.dart --plain-name 'Windows host ' --reporter expanded | Out-Host
     if ($LASTEXITCODE -ne 0) { throw 'In-app host network repair UI checks failed.' }
-    if (-not $ClientOnly) {
+    if ($ClientOnly) {
+        & (Join-Path $PSScriptRoot 'tests/test-client-cable-windows.ps1')
+    } else {
         & (Join-Path $PSScriptRoot 'tests/test-lan-firewall-windows.ps1') -GatewayExecutable $LanExecutable
     }
     Build-ExamFrontend $ExamRoot
@@ -256,6 +258,12 @@ try {
         } else {
             Copy-Item -LiteralPath (Join-Path $PSScriptRoot $Helper) -Destination $Target
         }
+    }
+    $CableHelper = Join-Path $ReleaseDirectory 'repair-client-cable.ps1'
+    if ($ClientOnly) {
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'repair-client-cable.ps1') -Destination $CableHelper
+    } elseif (Test-Path -LiteralPath $CableHelper) {
+        Remove-Item -LiteralPath $CableHelper
     }
     Assert-RunnerIdentity
     Assert-NoRuntimeData $ReleaseDirectory

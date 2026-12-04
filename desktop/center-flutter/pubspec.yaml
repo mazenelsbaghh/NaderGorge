@@ -1,7 +1,7 @@
 name: massar_center
 description: تطبيق نادر جورج لإدارة السناتر أوفلاين
 publish_to: none
-version: 1.4.31+52
+version: 1.4.32+53
 environment:
   sdk: ^3.11.0
 dependencies:

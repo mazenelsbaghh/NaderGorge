@@ -24,7 +24,7 @@ func centerCloudBatch(t *testing.T) (*whatsappCloud, M) {
 	}
 	records := []any{}
 	for i, maximum := range []float64{10, 12} {
-		records = append(records, M{"id": []string{"paper", "online"}[i], "name": "طالب تجريبي", "code": []string{"001", "002"}[i], "phone": "01012345678", "guardianPhone": "01112345678", "lesson": "الأولى", "month": "الثاني", "center": "سنتر تجريبي", "time": "18:00", "homework": "عمل", "attendance": "حاضر", "score": float64(8), "maximum": maximum})
+		records = append(records, M{"id": []string{"paper", "online"}[i], "studentId": []string{"student-paper", "student-online"}[i], "name": "طالب تجريبي", "code": []string{"001", "002"}[i], "phone": "01012345678", "guardianPhone": "01112345678", "lesson": "الأولى", "month": "الثاني", "center": "سنتر تجريبي", "time": "18:00", "homework": "عمل", "attendance": "حاضر", "score": float64(8), "maximum": maximum})
 	}
 	result, err := c.saveCenterBatch(M{"title": "تقرير الامتحان", "records": records})
 	if err != nil {
@@ -40,8 +40,36 @@ func centerCloudBatch(t *testing.T) (*whatsappCloud, M) {
 	}
 	return c, M{"centerBatchId": result["batchId"], "templateId": "parent", "mappings": mappings, "recipientKind": "guardian"}
 }
+
+// Simulate the signed-in desktop confirming the fixture's active students.
+func answerActiveCenterRecipients(t *testing.T, c *whatsappCloud) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		ticker := time.NewTicker(time.Millisecond)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				for _, check := range c.app.absenceChecks.list() {
+					if err := c.app.absenceChecks.resolve(M{"hostId": "test-host", "decisions": M{str(check["requestId"]): true}}); err != nil {
+						t.Error(err)
+						return
+					}
+				}
+			}
+		}
+	}()
+	t.Cleanup(func() { cancel(); <-done })
+}
+
 func TestCenterWhatsAppUsesEachRecordedMaximumAndSeparateHeaderVariables(t *testing.T) {
 	c, base := centerCloudBatch(t)
+	answerActiveCenterRecipients(t, c)
 	preview, err := c.preview(M{"centerBatchId": base["centerBatchId"], "templateId": base["templateId"], "mappings": base["mappings"], "recipientKind": "guardian", "attemptIds": []any{"paper", "online"}})
 	if err != nil {
 		t.Fatal(err)
@@ -97,6 +125,7 @@ func TestCenterWhatsAppUsesEachRecordedMaximumAndSeparateHeaderVariables(t *test
 }
 func TestWhatsAppRateLimitRetriesRejectedMessagesWithoutRepeatingAcceptedOnes(t *testing.T) {
 	c, base := centerCloudBatch(t)
+	answerActiveCenterRecipients(t, c)
 	c.batchGap = time.Millisecond
 	var calls atomic.Int32
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -153,7 +182,13 @@ func TestWhatsAppRetiredImportedVersionIsRejectedBeforeSavingOrContactingMeta(t 
 	}
 }
 
-func TestQueuedCenterAbsenceChecksEachStudentAgainOnRetry(t *testing.T) {
+func TestQueuedCenterChecksEachStudentAgainOnRetry(t *testing.T) {
+	for _, kind := range []string{"attendance", "grade"} {
+		t.Run(kind, func(t *testing.T) { testQueuedCenterRecipients(t, kind) })
+	}
+}
+
+func testQueuedCenterRecipients(t *testing.T, kind string) {
 	c, _ := reportCloudFixture(t)
 	c.batchGap = time.Millisecond
 	tmpl := M{"id": "abs", "name": "absence", "status": "APPROVED", "language": "ar", "category": "UTILITY", "components": []any{M{"type": "BODY", "text": "متابعة الحصة"}}}
@@ -164,13 +199,16 @@ func TestQueuedCenterAbsenceChecksEachStudentAgainOnRetry(t *testing.T) {
 	ids := []any{"active", "suspended", "suspended-on-retry"}
 	records := []any{}
 	for i, id := range ids {
-		attendance := "غائب"
-		if id == "suspended" {
-			attendance = "لم يُسجل حضور"
+		attendance := "حاضر"
+		if kind == "attendance" {
+			attendance = "غائب"
+			if id == "suspended" {
+				attendance = "لم يُسجل حضور"
+			}
 		}
 		records = append(records, M{"id": id, "studentId": id, "code": id, "name": id, "phone": "01000000000", "guardianPhone": []string{"01100000001", "01100000002", "01100000003"}[i], "attendance": attendance})
 	}
-	batch, err := c.saveCenterBatch(M{"title": "old lesson", "records": records}) // existing batches may lack hostId
+	batch, err := c.saveCenterBatch(M{"title": "old lesson", "messageKind": kind, "records": records}) // existing batches may lack hostId
 	if err != nil {
 		t.Fatal(err)
 	}

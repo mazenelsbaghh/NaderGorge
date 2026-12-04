@@ -202,13 +202,13 @@ func (c *whatsappCloud) sendReport(ctx context.Context, body M) (M, error) {
 	if err == nil && fresh.fingerprint != prepared.fingerprint {
 		err = fail("تغيّر التقرير أثناء التجهيز؛ راجع المعاينة الجديدة", 409)
 	}
-	if err == nil && requiresAbsenceCheck(fresh, body) {
+	if err == nil && str(body["centerBatchId"]) != "" {
 		fields := fresh.report["centerFields"].(M)
 		var active bool
 		active, err = c.app.absenceChecks.check(ctx, str(fields["studentId"]), str(fresh.report["centerHostId"]))
 		if err == nil && !active {
 			// Keep the non-delivery reason in history and allow a future send after reactivation.
-			reply, saveErr := c.finishSend(prepared.fingerprint, "failed", "", "تم استبعاد الطالب من رسائل الغياب لأنه غير نشط.")
+			reply, saveErr := c.finishSend(prepared.fingerprint, "failed", "", "تم استبعاد الطالب من رسائل السنتر لأنه غير نشط.")
 			if reply != nil {
 				reply["excluded"] = true
 			}

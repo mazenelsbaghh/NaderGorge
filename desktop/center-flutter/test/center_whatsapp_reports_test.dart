@@ -390,6 +390,58 @@ void main() {
   );
 
   test(
+    'suspension removes a present student from every message type and stale preview',
+    () async {
+      CenterReportData build(String kind) => CenterWhatsAppReports.build(
+        store,
+        CenterWhatsAppSelection(
+          groupId: group.id,
+          sessionId: session.id,
+          examId: exam.id,
+          homeworkId: homework.id,
+        ),
+        messageKind: kind,
+      );
+      final snapshots = {
+        for (final kind in ['attendance', 'followup', 'grade', 'homework'])
+          kind: build(kind),
+      };
+      await store.suspendStudent(studentId: first.id, reason: 'test');
+      for (final entry in snapshots.entries) {
+        expect(
+          entry.value.whatsAppRecords.any(
+            (row) => row['studentId'] == first.id,
+          ),
+          isTrue,
+        );
+        final preview = await CenterWhatsAppReports.recipientsForPreview(
+          store,
+          entry.value,
+        );
+        for (final rows in [preview, build(entry.key).whatsAppRecords]) {
+          expect(
+            rows.map((row) => row['studentId']),
+            unorderedEquals([second.id, unrecorded.id]),
+          );
+        }
+      }
+      for (final kind in [
+        CenterReportKind.attendance,
+        CenterReportKind.exams,
+        CenterReportKind.homework,
+      ]) {
+        final history = CenterReports.build(
+          store,
+          kind,
+          CenterReportFilter(sessionId: session.id, studentId: first.id),
+        );
+        expect(history.rows, isNotEmpty);
+        expect(history.whatsAppRecords, isEmpty);
+      }
+    },
+  );
+
+  test(
     'suspending after closing excludes only the WhatsApp absence recipient',
     () async {
       await store.closeSession(session.id);

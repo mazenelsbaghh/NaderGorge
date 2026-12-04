@@ -279,6 +279,49 @@ class _AcademicsPageState extends State<AcademicsPage> {
     }
   }
 
+  Future<void> _closeCairoSession(LessonSession session) async {
+    if (_editing) return;
+    final store = widget.store;
+    final actor = store.currentUser?.id;
+    setState(() => _editing = true);
+    try {
+      final rosterBasis = !session.startsAtKnown && session.importRoster == null
+          ? ' يعتمد الكشف على قيد المجموعة وقت استيراد الحضور.'
+          : '';
+      final confirmed = await confirmManagement(
+        context,
+        title: 'إغلاق الحصة وتسجيل الغياب',
+        description:
+            '${store.groupLabel(session.groupId)} — ${sessionLabel(session)}\nسيُسجّل الغياب للطلاب النشطين المقيدين بالحصة الذين لم يُسجّل حضورهم.$rosterBasis',
+        confirmLabel: 'تسجيل الغياب وإغلاق الحصة',
+      );
+      if (!confirmed ||
+          !mounted ||
+          store != widget.store ||
+          actor != store.currentUser?.id ||
+          session.id != _selectedSession?.id) {
+        return;
+      }
+      await store.closeSession(session.id);
+      if (mounted) {
+        setState(
+          () => _lastSaved =
+              'أُغلقت الحصة. لعرض الغياب في رسائل واتساب اختر «حضور وغياب» ثم «غائب مسجل».',
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        await showManagementMessage(
+          context,
+          managementError(error),
+          kind: NoticeKind.error,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _editing = false);
+    }
+  }
+
   Future<void> _importCairoAttendance() async {
     final group = _groupId, month = _month, lesson = _preparedLesson;
     if (_editing ||
@@ -968,8 +1011,9 @@ class _AcademicsPageState extends State<AcademicsPage> {
     final roster = attendanceOnly
         ? snapshot.roster.where((student) {
             final status = attendance[student.id]?.status;
-            return status == AttendanceStatus.present ||
-                status == AttendanceStatus.makeup;
+            return status != null &&
+                (selected?.status == SessionStatus.closed ||
+                    status != AttendanceStatus.absent);
           }).toList()
         : snapshot.roster;
     final students = _matches(roster);
@@ -1039,12 +1083,29 @@ class _AcademicsPageState extends State<AcademicsPage> {
                   onPressed:
                       !_editing &&
                           _groupId != null &&
+                          selected?.status != SessionStatus.closed &&
                           _preparedLesson != null &&
                           widget.store.canAssess
                       ? _importCairoAttendance
                       : null,
                   icon: const Icon(Icons.upload_file),
                   label: const Text('استيراد حضور Excel'),
+                ),
+              if (widget.cairo && selected != null)
+                OutlinedButton.icon(
+                  key: const Key('cairo-close-attendance'),
+                  onPressed:
+                      !_editing &&
+                          widget.store.canAssess &&
+                          selected.status == SessionStatus.open
+                      ? () => _closeCairoSession(selected)
+                      : null,
+                  icon: const Icon(Icons.lock_outline),
+                  label: Text(
+                    selected.status == SessionStatus.closed
+                        ? 'الحصة مغلقة'
+                        : 'إغلاق الحصة وتسجيل الغياب',
+                  ),
                 ),
               Tooltip(
                 message:
@@ -1229,7 +1290,9 @@ class _AcademicsPageState extends State<AcademicsPage> {
           if (selected != null)
             Text(
               attendanceOnly
-                  ? 'الحضور المسجّل: ${students.length} من ${roster.length} طالب.'
+                  ? selected.status == SessionStatus.closed
+                        ? 'كشف الحضور والغياب: ${students.length} من ${roster.length} طالب.'
+                        : 'الحضور المسجّل: ${students.length} من ${roster.length} طالب.'
                   : widget.cairo &&
                         activity?.kind != AcademicActivityKind.homework
                   ? 'النتائج: ${students.length} من ${roster.length} طالب — حفظ درجة الامتحان يثبت الحضور.'

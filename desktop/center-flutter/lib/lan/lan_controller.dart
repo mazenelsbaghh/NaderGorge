@@ -428,6 +428,56 @@ class LanController extends ChangeNotifier {
     }
   });
 
+  bool get supportsClientCableRepair =>
+      clientOnly && defaultTargetPlatform == TargetPlatform.windows;
+
+  Future<void> repairClientCable() => _exclusive(() async {
+    if (!supportsClientCableRepair) {
+      throw const CenterException('إصلاح كابل الربط متاح على ساكند ويندوز.');
+    }
+    await LanFirewallRepair.repairClientCable();
+    final config = _configuration;
+    final saved = config?.endpoint;
+    if (saved == null || config?.deviceToken == null) {
+      _endpoints = await _searchHosts();
+      if (_endpoints.isEmpty) {
+        throw const CenterException(
+          'عنوان الساكند جاهز. شغّل الربط على الرئيسي بعنوان 10.77.0.10 ثم أعد البحث.',
+        );
+      }
+      return;
+    }
+    final direct = LanEndpoint(
+      hostId: saved.hostId,
+      name: saved.name,
+      address: '10.77.0.10',
+      port: saved.port,
+      certificateSha256: saved.certificateSha256,
+    );
+    final probe = LanTransport(direct, '');
+    try {
+      await probe.health();
+    } on CenterException {
+      throw const CenterException(
+        'عنوان الساكند جاهز. تعذّر التحقق من الرئيسي على 10.77.0.10؛ راجع عنوانه وتشغيل الربط وصلاحيات الشبكة عليه.',
+      );
+    } finally {
+      probe.close();
+    }
+    if (saved.address != direct.address || !activeStore.isRemote) {
+      await _activateClient(
+        config!.copyWith(mode: LanMode.client, endpoint: direct),
+        persist: true,
+      );
+    }
+    await _checkConnection(recoverAddress: false);
+    if (_status != LanConnectionStatus.connected) {
+      throw const CenterException(
+        'الكابل يصل للرئيسي، لكن الربط المحفوظ لم يتأكد. راجع صلاحية ربط الجهاز ثم أعد الاتصال.',
+      );
+    }
+  });
+
   Future<void> testConnection() => _exclusive(() async {
     if (isHost) {
       if (!_hostProcess.isRunning || _hostReady == null) {

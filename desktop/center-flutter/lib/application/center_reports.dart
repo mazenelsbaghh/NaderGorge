@@ -1107,11 +1107,7 @@ class _ReportContext {
     return CenterReportData(
       title: 'الحضور والغياب',
       whatsAppRecords: records
-          .where(
-            (record) =>
-                statusFor(record) != AttendanceStatus.absent ||
-                !students[record.studentId]!.isSuspended,
-          )
+          .where((record) => !students[record.studentId]!.isSuspended)
           .map(
             (record) => _messageRecord(
               students[record.studentId]!,
@@ -1872,6 +1868,7 @@ class _ReportContext {
           ? 'الامتحانات'
           : 'الامتحانات · ${activities[filter.activityId]!.name}',
       whatsAppRecords: matches
+          .where((row) => !row.student.isSuspended)
           .map(
             (row) => _messageRecord(
               row.student,
@@ -1963,6 +1960,7 @@ class _ReportContext {
           ? 'الواجبات'
           : 'الواجبات · ${activities[filter.activityId]!.name}',
       whatsAppRecords: matches
+          .where((row) => !row.student.isSuspended)
           .map(
             (row) => _messageRecord(
               row.student,

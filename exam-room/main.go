@@ -386,6 +386,7 @@ func (a *app) adminAPI(w http.ResponseWriter, r *http.Request) error {
 			v, e := a.db.centerState()
 			if e == nil {
 				v["absenceChecks"] = a.absenceChecks.list()
+				v["checksAllCenterRecipients"] = true
 				a.renewCenterBrowserLease()
 				jsonOut(w, v)
 			}

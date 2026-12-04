@@ -20,24 +20,12 @@ class CenterWhatsAppSelection {
 }
 
 abstract final class CenterWhatsAppReports {
-  static bool _isAttendanceMessage(String kind) =>
-      kind == 'attendance' || kind == 'followup';
-
-  static bool needsAttendanceCheck(Map<String, dynamic> row) =>
-      row['attendance'] == attendanceLabel(AttendanceStatus.absent) ||
-      row['attendance'] == 'لم يُسجل حضور';
-
   static Future<List<Map<String, dynamic>>> recipientsForPreview(
     CenterStore store,
     CenterReportData report,
   ) async {
     final rows = report.whatsAppRecords;
-    if (!_isAttendanceMessage(report.whatsAppMessageKind)) return rows;
-    final ids = rows
-        .where(needsAttendanceCheck)
-        .map((row) => row['studentId'] as String)
-        .toSet()
-        .toList();
+    final ids = rows.map((row) => row['studentId'] as String).toSet().toList();
     if (ids.isEmpty) return rows;
     final active = <String>{};
     // The authenticated host endpoint accepts up to 32 students per request.
@@ -45,12 +33,7 @@ abstract final class CenterWhatsAppReports {
       final batch = ids.skip(offset).take(32).toList();
       active.addAll(await store.activeAbsenceRecipients(batch));
     }
-    return rows
-        .where(
-          (row) =>
-              !needsAttendanceCheck(row) || active.contains(row['studentId']),
-        )
-        .toList();
+    return rows.where((row) => active.contains(row['studentId'])).toList();
   }
 
   static CenterReportData build(
@@ -97,8 +80,13 @@ abstract final class CenterWhatsAppReports {
         store.students
             .where(
               (student) =>
-                  historicalIds.contains(student.id) ||
-                  CenterReports.wasEnrolledForSession(store, student, session),
+                  !student.isSuspended &&
+                  (historicalIds.contains(student.id) ||
+                      CenterReports.wasEnrolledForSession(
+                        store,
+                        student,
+                        session,
+                      )),
             )
             .toList()
           ..sort((first, second) => first.name.compareTo(second.name));
@@ -134,57 +122,48 @@ abstract final class CenterWhatsAppReports {
           attendance[student.id],
         ),
     };
-    final messages = roster
-        .where(
-          (student) =>
-              !student.isSuspended ||
-              !_isAttendanceMessage(messageKind) ||
-              messageStatuses[student.id] == AttendanceStatus.present ||
-              messageStatuses[student.id] == AttendanceStatus.makeup,
-        )
-        .map((student) {
-          final examRecord = exams[student.id];
-          final presence = attendance[student.id]?.status;
-          final messagePresence = messageStatuses[student.id];
-          final localTime = session.startsAt.toLocal();
-          return <String, dynamic>{
-            'id':
-                '${student.id}:${session.id}:${exam?.id ?? "none"}:${homework?.id ?? "none"}',
-            'studentId': student.id,
-            'sessionId': session.id,
-            if (exam != null) 'activityId': exam.id,
-            'name': student.name,
-            'code': student.code,
-            'phone': student.phone,
-            'guardianPhone': student.guardianPhone,
-            'group': group.name,
-            'center': center,
-            'lesson': session.name.isEmpty
-                ? 'الحصة ${session.number}'
-                : session.name,
-            'month': month,
-            'time': session.startsAtKnown
-                ? '${localTime.hour.toString().padLeft(2, '0')}:${localTime.minute.toString().padLeft(2, '0')}'
-                : 'غير معروف',
-            'exam': exam?.name ?? 'لم يحدد امتحان',
-            'score': examRecord?.examAbsent == true ? null : examRecord?.score,
-            'maximum': examRecord?.maxScoreKnown == true
-                ? examRecord!.maxScore
-                : null,
-            'homework': homeworkLabel(
-              effectiveHomeworkStatus(
-                homeworkRecords[student.id]?.homework,
-                attended:
-                    presence == AttendanceStatus.present ||
-                    presence == AttendanceStatus.makeup,
-              ),
-            ),
-            'attendance': messagePresence == null
-                ? 'لم يُسجل حضور'
-                : attendanceLabel(messagePresence),
-          };
-        })
-        .toList();
+    final messages = roster.map((student) {
+      final examRecord = exams[student.id];
+      final presence = attendance[student.id]?.status;
+      final messagePresence = messageStatuses[student.id];
+      final localTime = session.startsAt.toLocal();
+      return <String, dynamic>{
+        'id':
+            '${student.id}:${session.id}:${exam?.id ?? "none"}:${homework?.id ?? "none"}',
+        'studentId': student.id,
+        'sessionId': session.id,
+        if (exam != null) 'activityId': exam.id,
+        'name': student.name,
+        'code': student.code,
+        'phone': student.phone,
+        'guardianPhone': student.guardianPhone,
+        'group': group.name,
+        'center': center,
+        'lesson': session.name.isEmpty
+            ? 'الحصة ${session.number}'
+            : session.name,
+        'month': month,
+        'time': session.startsAtKnown
+            ? '${localTime.hour.toString().padLeft(2, '0')}:${localTime.minute.toString().padLeft(2, '0')}'
+            : 'غير معروف',
+        'exam': exam?.name ?? 'لم يحدد امتحان',
+        'score': examRecord?.examAbsent == true ? null : examRecord?.score,
+        'maximum': examRecord?.maxScoreKnown == true
+            ? examRecord!.maxScore
+            : null,
+        'homework': homeworkLabel(
+          effectiveHomeworkStatus(
+            homeworkRecords[student.id]?.homework,
+            attended:
+                presence == AttendanceStatus.present ||
+                presence == AttendanceStatus.makeup,
+          ),
+        ),
+        'attendance': messagePresence == null
+            ? 'لم يُسجل حضور'
+            : attendanceLabel(messagePresence),
+      };
+    }).toList();
     return CenterReportData(
       title: '${group.name} · ${sessionLabel(session)}',
       columns: const [

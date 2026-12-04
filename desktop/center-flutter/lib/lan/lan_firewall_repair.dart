@@ -34,6 +34,10 @@ try {
 
   static Future<void> repair({String? applicationDirectory}) async {
     final repairScript = await _repairScript(applicationDirectory);
+    await _apply(repairScript);
+  }
+
+  static Future<void> _apply(File repairScript) async {
     final child = await _startLauncher();
     unawaited(child.stdout.drain<void>());
     unawaited(child.stderr.drain<void>());
@@ -45,6 +49,14 @@ try {
     if (verified != 0) throw failure(verified);
   }
 
+  static Future<void> repairClientCable() async {
+    final script = await _repairScript(null, name: 'repair-client-cable.ps1');
+    final result = await _check(script);
+    if (result == 0) return;
+    if (result != 15) throw failure(result);
+    await _apply(script);
+  }
+
   static Future<void> ensureReady({String? applicationDirectory}) async {
     final repairScript = await _repairScript(applicationDirectory);
     final exitCode = await _check(repairScript);
@@ -53,14 +65,17 @@ try {
     await repair(applicationDirectory: applicationDirectory);
   }
 
-  static Future<File> _repairScript(String? applicationDirectory) async {
+  static Future<File> _repairScript(
+    String? applicationDirectory, {
+    String name = 'repair-lan-firewall.ps1',
+  }) async {
     if (!Platform.isWindows) {
       throw const CenterException('إصلاح صلاحيات الشبكة متاح على ويندوز.');
     }
     final repairScript = File(
       p.join(
         applicationDirectory ?? p.dirname(Platform.resolvedExecutable),
-        'repair-lan-firewall.ps1',
+        name,
       ),
     );
     if (!await repairScript.exists()) throw failure(10);
@@ -130,7 +145,14 @@ try {
     int exitCode,
   ) => CenterException(switch (exitCode) {
     10 || 11 =>
-      'ملفات إصلاح الشبكة ناقصة أو تخص نسخة أخرى. فك ضغط حزمة الهوست كاملة ثم حاول مجددًا.',
+      'ملفات إصلاح الشبكة ناقصة أو تخص نسخة أخرى. فك ضغط حزمة جهازك كاملة ثم حاول مجددًا.',
+    31 =>
+      'وصّل كابل الرئيسي بالساكند. يلزم وجود منفذ Ethernet فعلي واحد متصل لتحديد الكابل المطلوب.',
+    32 =>
+      'الكابل مستخدم لشبكة أخرى أو عنوان الساكند موجود على منفذ آخر. راجع توصيل الكابل المباشر.',
+    33 =>
+      'تعذّر تثبيت عنوان الساكند. تأكد أن عنوان الرئيسي 10.77.0.10 وأن 10.77.0.1 غير مستخدم بجهاز آخر.',
+    34 => 'تعذّر ضبط كابل الساكند. راجع إعداد Ethernet وصلاحيات ويندوز.',
     12 =>
       'جدار الحماية يمنع هذه النسخة صراحةً. اسمح لمسار في إعدادات جدار حماية ويندوز، ثم أعد المحاولة.',
     13 =>

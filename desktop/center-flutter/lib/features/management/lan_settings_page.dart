@@ -1080,6 +1080,36 @@ class _LanSettingsPageState extends State<LanSettingsPage> {
               icon: const Icon(Icons.search),
               label: const Text('إعادة البحث عن الجهاز الرئيسي'),
             ),
+            if (controller.supportsClientCableRepair)
+              OutlinedButton.icon(
+                key: const Key('lan-repair-client-cable'),
+                onPressed: locked
+                    ? null
+                    : () async {
+                        final confirmed = await confirmManagement(
+                          context,
+                          title: 'إصلاح كابل الربط بالرئيسي',
+                          description:
+                              'وصّل كابل Ethernet المباشر بين الجهازين. سيضبط ويندوز عنوان الساكند على 10.77.0.1 بقناع 255.255.252.0 ثم يفحص الاتصال بالرئيسي.',
+                          confirmLabel: 'إصلاح وفحص الاتصال',
+                        );
+                        if (!confirmed || !mounted) return;
+                        await _run(
+                          () async {
+                            await controller.repairClientCable();
+                            if (!mounted) return;
+                            if (!paired && controller.endpoints.length == 1) {
+                              _selectEndpoint(controller.endpoints.single);
+                            }
+                          },
+                          success: paired
+                              ? 'تم التحقق من اتصال الساكند بالرئيسي بالكابل.'
+                              : 'عنوان الكابل جاهز. اختر الرئيسي وأدخل كود الربط الظاهر عليه.',
+                        );
+                      },
+                icon: const Icon(Icons.settings_ethernet),
+                label: const Text('إصلاح كابل الربط بالرئيسي'),
+              ),
             if (paired)
               OutlinedButton(
                 key: const Key('lan-reconnect'),

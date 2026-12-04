@@ -18,32 +18,9 @@ type centerAbsenceChecks struct {
 	pending map[string]centerAbsenceCheck
 }
 
-func requiresAbsenceCheck(report *preparedWhatsAppReport, body M) bool {
-	fields, ok := report.report["centerFields"].(M)
-	if !ok || (fields["attendance"] != "غائب" && fields["attendance"] != "لم يُسجل حضور") {
-		return false
-	}
-	kind := str(report.report["centerMessageKind"])
-	if kind == "" || kind == "attendance" || kind == "followup" {
-		return true
-	}
-	parts, _ := templateComponents(report.template)
-	if fixedAbsencePhrase.MatchString(str(parts["BODY"]["text"])) {
-		return true
-	}
-	mappings, _ := body["mappings"].([]any)
-	for _, raw := range mappings {
-		mapping, _ := raw.(M)
-		if mapping["source"] == "attendance" {
-			return true
-		}
-	}
-	return false
-}
-
 func (c *centerAbsenceChecks) check(ctx context.Context, studentID, hostID string) (bool, error) {
 	if studentID == "" {
-		return false, fail("تعذر التحقق من هوية الطالب؛ افتح تقرير الغياب مجددًا.", 409)
+		return false, fail("تعذر التحقق من هوية الطالب؛ افتح تقرير السنتر مجددًا.", 409)
 	}
 	id := token()
 	check := centerAbsenceCheck{studentID, hostID, make(chan bool, 1)}

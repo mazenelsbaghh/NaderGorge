@@ -8,6 +8,7 @@ import 'package:massar_center/features/management/academics_page.dart';
 import 'package:massar_center/shared/theme.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:massar_center/application/center_store.dart';
+import 'package:massar_center/application/center_whatsapp_reports.dart';
 import 'package:massar_center/data/center_state.dart';
 import 'package:massar_center/domain/models.dart';
 
@@ -583,6 +584,15 @@ void main() {
       );
       expect(store.sessionForPreparedLesson(cairo.id, lesson.id), isNull);
 
+      Future<void> enroll(String code) => store.saveStudent(
+        Student(
+          name: 'طالب $code',
+          code: code,
+          groupIds: [cairo.id],
+          createdAt: DateTime.now(),
+        ),
+      );
+      await enroll('105');
       expect(await import(cairo.id, [student.id, student.id]), 1);
       expect(await import(cairo.id, [student.id]), 0);
       final saved = store.sessionForPreparedLesson(cairo.id, lesson.id)!;
@@ -590,9 +600,59 @@ void main() {
       expect(saved.startsAtKnown, isFalse);
       expect(store.attendances.single.sessionId, saved.id);
       expect(store.attendances.single.status, AttendanceStatus.present);
+      await enroll('106');
+      await store.closeSession(saved.id);
+      final messages = CenterWhatsAppReports.build(
+        store,
+        CenterWhatsAppSelection(groupId: cairo.id, sessionId: saved.id),
+        messageKind: 'attendance',
+      );
+      expect(
+        {
+          for (final row in messages.whatsAppRecords)
+            row['code']: row['attendance'],
+        },
+        {'101': 'حاضر', '105': 'غائب'},
+      );
+      await expectLater(
+        import(cairo.id, [student.id]),
+        throwsA(isA<CenterException>()),
+      );
       expect(store.academics, isEmpty);
       expect(store.payments, isEmpty);
       expect(store.packages, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'closing Cairo attendance requires confirmation and records absence',
+    (tester) async {
+      await openAcademicPage(tester);
+      final close = find.byKey(const Key('cairo-close-attendance'));
+      await tester.ensureVisible(close);
+      await tester.tap(close);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('رجوع'));
+      await tester.pumpAndSettle();
+      expect(store.attendances, isEmpty);
+      expect(store.sessionById(session.id)!.status, SessionStatus.open);
+      await tester.tap(close);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('تسجيل الغياب وإغلاق الحصة'));
+      for (
+        var i = 0;
+        i < 100 &&
+            store.sessionById(session.id)!.status != SessionStatus.closed;
+        i++
+      ) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      await tester.pumpAndSettle();
+      expect(find.text('الحصة مغلقة'), findsOneWidget);
+      expect(store.attendances.single.status, AttendanceStatus.absent);
     },
   );
 
@@ -605,6 +665,18 @@ void main() {
     final month = await store.saveStudyMonth(
       StudyMonth(name: 'شهر جديد', lessons: [const PreparedLesson(number: 1)]),
     );
+    for (final code in ['103', '104']) {
+      await store.saveStudent(
+        Student(
+          name: code,
+          code: code,
+          groupIds: [cairo.id],
+          createdAt: DateTime.now(),
+        ),
+      );
+    }
+    final suspended = store.students.singleWhere((s) => s.code == '104');
+    await store.suspendStudent(studentId: suspended.id, reason: 'test');
     await store.signIn('موظف الرصد', 'test-password-2026');
     expect(store.canCollect, isFalse);
     final next = await store.startPreparedLesson(
@@ -631,6 +703,26 @@ void main() {
       ),
     );
     expect(store.attendances.single.studentId, student.id);
+    await store.closeSession(next.id);
+    final messages = CenterWhatsAppReports.build(
+      store,
+      CenterWhatsAppSelection(groupId: cairo.id, sessionId: next.id),
+      messageKind: 'attendance',
+    );
+    expect(
+      messages.whatsAppRecords
+          .where((r) => r['attendance'] == 'غائب')
+          .map((r) => r['code']),
+      ['103'],
+    );
+    expect(store.attendances, hasLength(2));
+    expect(
+      store.attendances.where((r) => r.studentId == student.id).single.status,
+      AttendanceStatus.present,
+    );
+    expect(store.attendances.any((r) => r.studentId == suspended.id), isFalse);
+    expect(store.centerFees, isEmpty);
+    expect(store.packages, isEmpty);
     expect(store.payments, isEmpty);
   });
   testWidgets(

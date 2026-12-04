@@ -34,6 +34,11 @@ extension _CairoAttendanceStore on CenterStore {
         if (existing?.status == SessionStatus.canceled) {
           throw const CenterException('الحصة ملغاة؛ اختر حصة أخرى.');
         }
+        if (existing?.status == SessionStatus.closed) {
+          throw const CenterException(
+            'الحصة مغلقة؛ أعد فتحها قبل استيراد الحضور.',
+          );
+        }
         _requireFinancialOpen(existing?.id);
         final current = {
           for (final record in _activeAttendances)

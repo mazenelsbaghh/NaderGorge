@@ -518,9 +518,10 @@ class _CenterAppState extends State<CenterApp> {
           'مفيش طلاب متاحين للإرسال في الاختيار الحالي. راجع قائمة المجموعة.',
         );
       }
-      if (controller.state['absenceChecks'] is! List &&
-          recipients.any(CenterWhatsAppReports.needsAttendanceCheck)) {
-        throw const CenterException('حدّث محرك السنتر قبل إرسال رسائل الغياب.');
+      if (controller.state['checksAllCenterRecipients'] != true) {
+        throw const CenterException(
+          'حدّث محرك السنتر للتحقق من حالة الطلاب قبل إرسال الرسائل.',
+        );
       }
       final batch = await controller.engine
           .request('/api/whatsapp/center/batches', {

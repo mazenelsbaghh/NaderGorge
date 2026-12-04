@@ -2747,63 +2747,80 @@ class CenterStore extends ChangeNotifier {
     }
   }
 
-  Future<void> closeSession(String sessionId) =>
-      _change('session_close', 'إغلاق الحصة', () async {
-        _require(canCollect);
-        final session = _session(sessionId);
-        if (session.status != SessionStatus.open) {
-          throw const CenterException('الحصة مغلقة أو ملغاة بالفعل.');
-        }
-        _requirePreviousClosed(session);
-        for (final student in _state.students.where(
-          (e) => !e.isSuspended && e.groupIds.contains(session.groupId),
-        )) {
-          final enrolledAt = DateTime.parse(
-            _state.enrollments['${student.id}:${session.groupId}']!,
-          );
-          if (student.createdAt.isAfter(session.startsAt) ||
-              enrolledAt.isAfter(session.startsAt) ||
-              _activeAttendances.any(
-                (e) => e.studentId == student.id && e.sessionId == session.id,
-              )) {
-            continue;
-          }
-          String? packageId;
-          if (session.kind == SessionKind.counted &&
-              !student.centerOnly &&
-              !student.packageMember) {
-            final available = _available(
-              student.id,
-              session.groupId,
-              forClosure: session,
-            );
-            if (available.isNotEmpty) {
-              packageId = available.first.id;
-              _consume(available.first);
-            }
-          }
-          _state.attendances.add(
-            AttendanceRecord(
-              id: _uuid.v4(),
-              studentId: student.id,
-              sessionId: session.id,
-              status: AttendanceStatus.absent,
-              recordedAt: DateTime.now(),
-              fixedDiscountPercent: student.discountPercent,
-              packageMember: student.packageMember,
-              centerFeeOnly: student.centerOnly,
-              centerFeeAmount: student.centerOnly ? student.centerFeeAmount : 0,
-              packageId: packageId,
-            ),
-          );
-        }
-        _replace(
-          _state.sessions,
-          session.id,
-          session.copyWith(status: SessionStatus.closed),
-          (e) => e.id,
+  Future<void> closeSession(String sessionId) => _change(
+    'session_close',
+    'إغلاق الحصة',
+    () async {
+      final session = _session(sessionId);
+      final cairo = isCairoGroup(session.groupId);
+      _require(cairo ? canAssess : canCollect);
+      if (session.status != SessionStatus.open) {
+        throw const CenterException('الحصة مغلقة أو ملغاة بالفعل.');
+      }
+      if (cairo && !sessionHasStarted(session.id)) {
+        throw const CenterException('افتح حصة القاهرة للرصد قبل تسجيل الغياب.');
+      }
+      if (!cairo) _requirePreviousClosed(session);
+      final recorded = {
+        for (final row in _activeAttendances)
+          if (row.sessionId == session.id) row.studentId,
+      };
+      final importedRoster = cairo && !session.startsAtKnown
+          ? session.importRoster?.toSet()
+          : null;
+      for (final student in _state.students.where(
+        (e) => !e.isSuspended && e.groupIds.contains(session.groupId),
+      )) {
+        final enrolledAt = DateTime.parse(
+          _state.enrollments['${student.id}:${session.groupId}']!,
         );
-      });
+        final enrolled =
+            importedRoster?.contains(student.id) ??
+            (!student.createdAt.isAfter(session.startsAt) &&
+                !enrolledAt.isAfter(session.startsAt));
+        if (!enrolled || recorded.contains(student.id)) {
+          continue;
+        }
+        String? packageId;
+        if (!cairo &&
+            session.kind == SessionKind.counted &&
+            !student.centerOnly &&
+            !student.packageMember) {
+          final available = _available(
+            student.id,
+            session.groupId,
+            forClosure: session,
+          );
+          if (available.isNotEmpty) {
+            packageId = available.first.id;
+            _consume(available.first);
+          }
+        }
+        _state.attendances.add(
+          AttendanceRecord(
+            id: _uuid.v4(),
+            studentId: student.id,
+            sessionId: session.id,
+            status: AttendanceStatus.absent,
+            recordedAt: DateTime.now(),
+            fixedDiscountPercent: student.discountPercent,
+            packageMember: student.packageMember,
+            centerFeeOnly: !cairo && student.centerOnly,
+            centerFeeAmount: !cairo && student.centerOnly
+                ? student.centerFeeAmount
+                : 0,
+            packageId: packageId,
+          ),
+        );
+      }
+      _replace(
+        _state.sessions,
+        session.id,
+        session.copyWith(status: SessionStatus.closed),
+        (e) => e.id,
+      );
+    },
+  );
   Future<void> reopenSession(String sessionId) => _change(
     'session_reopen',
     'إعادة فتح الحصة للتحضير',
@@ -3288,6 +3305,11 @@ class CenterStore extends ChangeNotifier {
             )
             .firstOrNull;
         if (previous == null || previous.status == AttendanceStatus.absent) {
+          if (session.status == SessionStatus.closed) {
+            throw const CenterException(
+              'الحصة مغلقة؛ صحّح الغياب من «تسجيل حضور في حصة قديمة» قبل رصد الدرجة، أو أعد فتح الحصة.',
+            );
+          }
           final attendance =
               previous?.copyWith(status: AttendanceStatus.present) ??
               AttendanceRecord(
