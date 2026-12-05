@@ -1,3 +1,4 @@
+using System.Globalization;
 using ClosedXML.Excel;
 using NaderGorge.Application.Common;
 using NaderGorge.Application.Features.Assessments;
@@ -6,8 +7,11 @@ namespace NaderGorge.Infrastructure.Services;
 
 public static class AssessmentExportWorkbook
 {
-    private static readonly string[] Headers = ["اسم الطالب", "كود الطالب", "هاتف الطالب", "هاتف ولي الأمر", "هاتف الأم",
-        "الحالة", "الدرجة", "الدرجة النهائية", "النسبة", "التقييم", "بدأ في (القاهرة)", "سلّم في (القاهرة)", "معرّف الطالب", "معرّف المحاولة"];
+    private static readonly string[] Headers = ["اسم الطالب", "الدرجة من الإجمالي", "كود الطالب", "هاتف الطالب", "هاتف ولي الأمر", "هاتف الأم",
+        "الحالة", "الدرجة", "الدرجة النهائية", "النسبة", "التقييم", "بدأ في (القاهرة)", "سلّم في (القاهرة)", "معرّف الطالب", "معرّف المحاولة",
+        "المحافظة", "المنطقة / المركز", "العنوان", "هاتف الطالب الإضافي", "هاتف ولي الأمر الإضافي", "المرحلة الدراسية", "الصف الدراسي",
+        "الشعبة / التخصص", "المدرسة", "نوع المدرسة", "النوع", "الجنسية", "تاريخ ميلاد الطالب", "تاريخ ميلاد الأب", "تاريخ ميلاد الأم",
+        "الأب على قيد الحياة", "الأم على قيد الحياة", "حالة الحساب", "الحساب محذوف", "الملف مكتمل", "تاريخ الانضمام للمنصة (القاهرة)"];
 
     public static byte[] Build(AssessmentExportReport report, CancellationToken ct)
     {
@@ -65,19 +69,42 @@ public static class AssessmentExportWorkbook
         sheet.Range(1, 1, rows.Count + 1, Headers.Length).SetAutoFilter();
         sheet.Columns(1, Headers.Length).Width = 22;
         sheet.Column(1).Width = 32;
-        sheet.Columns(13, 14).Width = 38;
-        sheet.Column(9).Style.NumberFormat.Format = "0.00%";
-        sheet.Columns(11, 12).Style.DateFormat.Format = "yyyy-mm-dd hh:mm:ss";
+        sheet.Columns(14, 15).Width = 38;
+        sheet.Column(18).Width = 45;
+        sheet.Column(10).Style.NumberFormat.Format = "0.00%";
+        sheet.Columns(12, 13).Style.DateFormat.Format = "yyyy-mm-dd hh:mm:ss";
+        sheet.Columns(28, 30).Style.DateFormat.Format = "yyyy-mm-dd";
+        sheet.Column(36).Style.DateFormat.Format = "yyyy-mm-dd hh:mm:ss";
     }
 
     private static void WriteRow(IXLWorksheet sheet, int row, AssessmentExportRow attempt)
     {
         var student = attempt.Student;
-        object?[] values = [student.Name, student.Code, student.Phone, student.ParentPhone, student.MotherPhone,
+        object?[] values = [student.Name, ScoreLabel(attempt), student.Code, student.Phone, student.ParentPhone, student.MotherPhone,
             attempt.Status, attempt.Score, attempt.Maximum, attempt.Maximum > 0 ? attempt.Score / attempt.Maximum : null,
             attempt.Evaluation, attempt.StartedAt is { } start ? CairoTime.ToLocal(start) : null,
-            attempt.SubmittedAt is { } submitted ? CairoTime.ToLocal(submitted) : null, student.Id.ToString(), attempt.AttemptId?.ToString()];
+            attempt.SubmittedAt is { } submitted ? CairoTime.ToLocal(submitted) : null, student.Id.ToString(), attempt.AttemptId?.ToString(),
+            .. DetailValues(student.Details)];
         for (var column = 0; column < values.Length; column++)
-            sheet.Cell(row, column + 1).Value = XLCellValue.FromObject(values[column]);
+            sheet.Cell(row, column + 1).Value = XLCellValue.FromObject(values[column] is DateTime date && date.Year < 1900
+                ? date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : values[column]);
     }
+
+    private static string ScoreLabel(AssessmentExportRow attempt) =>
+        attempt.IsFinal && attempt.Score is { } score && attempt.Maximum is > 0
+            ? string.Create(CultureInfo.InvariantCulture, $"{score:0.############################} من {attempt.Maximum:0.############################}")
+            : attempt.Status;
+
+    private static object?[] DetailValues(AssessmentExportStudentDetails? details) =>
+    [
+        details?.Governorate, details?.District, details?.Address, details?.SecondaryPhone, details?.SecondaryParentPhone,
+        StudentExportLabels.Stage(details?.Stage?.ToString()), StudentFollowUpExportService.GradeLabel(details?.Grade?.ToString() ?? ""),
+        StudentFollowUpExportService.StudyTrackLabel(details?.Track?.ToString()), details?.SchoolName,
+        StudentExportLabels.SchoolType(details?.SchoolType?.ToString()), StudentExportLabels.Gender(details?.Gender?.ToString()), details?.Nationality,
+        StudentExportLabels.BirthDate(details?.DateOfBirth), StudentExportLabels.BirthDate(details?.FatherDateOfBirth),
+        StudentExportLabels.BirthDate(details?.MotherDateOfBirth), StudentExportLabels.YesNo(details?.IsFatherAlive),
+        StudentExportLabels.YesNo(details?.IsMotherAlive), details is null ? null : details.IsActive ? "نشط" : "موقوف",
+        StudentExportLabels.YesNo(details?.IsDeleted), StudentExportLabels.YesNo(details?.IsProfileComplete),
+        details is null ? null : CairoTime.ToLocal(details.CreatedAt)
+    ];
 }

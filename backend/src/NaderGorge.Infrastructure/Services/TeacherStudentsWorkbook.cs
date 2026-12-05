@@ -52,11 +52,11 @@ public static class TeacherStudentsWorkbook
         object?[] values =
         [
             student.FullName, student.StudentCode, student.PhoneNumber, student.SecondaryPhone, student.ParentPhone,
-            details.SecondaryParentPhone, student.MotherPhone, GenderLabel(student.Gender), details.Nationality,
-            BirthDate(details.DateOfBirth), BirthDate(details.FatherDateOfBirth), BirthDate(details.MotherDateOfBirth),
-            YesNo(details.IsFatherAlive), YesNo(details.IsMotherAlive), StageLabel(student.EducationStage),
+            details.SecondaryParentPhone, student.MotherPhone, StudentExportLabels.Gender(student.Gender), details.Nationality,
+            StudentExportLabels.BirthDate(details.DateOfBirth), StudentExportLabels.BirthDate(details.FatherDateOfBirth), StudentExportLabels.BirthDate(details.MotherDateOfBirth),
+            StudentExportLabels.YesNo(details.IsFatherAlive), StudentExportLabels.YesNo(details.IsMotherAlive), StudentExportLabels.Stage(student.EducationStage),
             StudentFollowUpExportService.GradeLabel(student.GradeLevel),
-            StudentFollowUpExportService.StudyTrackLabel(student.StudyTrack), student.SchoolName, SchoolTypeLabel(student.SchoolType),
+            StudentFollowUpExportService.StudyTrackLabel(student.StudyTrack), student.SchoolName, StudentExportLabels.SchoolType(student.SchoolType),
             student.Governorate, student.District, student.Address, details.IsActive ? "نشط" : "موقوف",
             CairoTime.ToLocal(details.CreatedAt).Date, string.Join("، ", student.ActivePackages.Select(package => package.Name)),
             student.ActivatedPackageName, student.ActivePackageCount, student.ActiveGrantCount,
@@ -74,24 +74,4 @@ public static class TeacherStudentsWorkbook
         }
     }
 
-    private static DateTime? BirthDate(DateTime? date) => date == DateTime.MinValue ? null : date?.Date;
-
-    private static string? YesNo(bool? value) => value switch { true => "نعم", false => "لا", null => null };
-
-    private static string? GenderLabel(string? value) => value switch
-    {
-        "Male" => "ذكر", "Female" => "أنثى", _ => value
-    };
-
-    private static string StageLabel(string value) => value switch
-    {
-        "Primary" => "ابتدائي", "Preparatory" => "إعدادي", "Secondary" => "ثانوي",
-        "Baccalaureate" => "بكالوريا", "Azhari" => "أزهري", "American" => "أمريكي", _ => value
-    };
-
-    private static string? SchoolTypeLabel(string? value) => value switch
-    {
-        "Government" => "حكومية", "Language" => "لغات", "Experimental" => "تجريبية",
-        "Private" => "خاصة", "Azhari" => "أزهرية", "American" => "أمريكية", _ => value
-    };
 }

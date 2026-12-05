@@ -10,7 +10,10 @@ namespace NaderGorge.Application.Features.Assessments;
 
 public enum AssessmentExportSelection { Grades, Absent }
 public sealed record AssessmentExportStudent(Guid Id, string Name, string Phone, string? Code,
-    string? ParentPhone, string? MotherPhone);
+    string? ParentPhone, string? MotherPhone)
+{
+    public AssessmentExportStudentDetails? Details { get; init; }
+}
 public sealed record AssessmentExportRow(AssessmentExportStudent Student, Guid? AttemptId,
     decimal? Score, decimal? Maximum, string Status, string? Evaluation,
     DateTime? StartedAt, DateTime? SubmittedAt, bool IsFinal);
@@ -42,6 +45,7 @@ public sealed class GetAssessmentExportQueryHandler(IAppDbContext db, TeacherAut
             var attempts = await new AssessmentExportAttempts(db).ReadAsync(target, ct);
             var exportRows = request.Selection == AssessmentExportSelection.Grades ? attempts
                 : await new AssessmentExportRoster(db, access).AbsentAsync(target, definition, attempts, ct);
+            exportRows = await new AssessmentExportStudentProfiles(db).EnrichAsync(exportRows, ct);
             return ApiResponse<AssessmentExportReport>.Ok(new(definition.Id, target.Kind, definition.Title,
                 definition.Code, request.Selection, exportRows, DateTime.UtcNow));
         }

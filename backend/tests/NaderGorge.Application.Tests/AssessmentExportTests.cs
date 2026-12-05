@@ -1,3 +1,4 @@
+using System.Globalization;
 using ClosedXML.Excel;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -32,13 +33,31 @@ public sealed class AssessmentExportTests
         Assert.True(summary.RightToLeft);
         Assert.Equal(3, summary.LastRowUsed()!.RowNumber());
         Assert.Equal(kind == AssessmentKind.Exam ? 5 : 3, workbook.Worksheet("كل المحاولات").LastRowUsed()!.RowNumber());
-        var bestRow = summary.RowsUsed().Skip(1).Single(r => r.Cell(13).GetString() == fixture.Student.Id.ToString());
-        Assert.Equal(8, bestRow.Cell(7).GetValue<decimal>());
+        var bestRow = summary.RowsUsed().Skip(1).Single(r => r.Cell(14).GetString() == fixture.Student.Id.ToString());
+        Assert.Equal("الدرجة من الإجمالي", summary.Cell(1, 2).GetString());
+        Assert.Equal("8 من 10", bestRow.Cell(2).GetString());
+        Assert.Equal(8, bestRow.Cell(8).GetValue<decimal>());
+        Assert.Equal(10, bestRow.Cell(9).GetValue<decimal>());
+        Assert.Equal(0.8m, bestRow.Cell(10).GetValue<decimal>());
         Assert.Equal("=1+1", bestRow.Cell(1).GetString());
         Assert.False(bestRow.Cell(1).HasFormula);
-        Assert.Equal("00001", bestRow.Cell(2).GetString());
-        Assert.Equal(XLDataType.Text, bestRow.Cell(3).DataType);
-        Assert.Equal(fixture.Student.PhoneNumber, bestRow.Cell(3).GetString());
+        Assert.Equal("00001", bestRow.Cell(3).GetString());
+        Assert.Equal(XLDataType.Text, bestRow.Cell(4).DataType);
+        Assert.Equal(fixture.Student.PhoneNumber, bestRow.Cell(4).GetString());
+        Assert.Equal("القاهرة", bestRow.Cell(16).GetString());
+        Assert.Equal("مدينة نصر", bestRow.Cell(17).GetString());
+        Assert.Equal("عنوان تجريبي", bestRow.Cell(18).GetString());
+        Assert.Equal("01000000001", bestRow.Cell(19).GetString());
+        Assert.Equal("01000000002", bestRow.Cell(20).GetString());
+        Assert.Equal("ثانوي", bestRow.Cell(21).GetString());
+        Assert.Equal("مدرسة تجريبية", bestRow.Cell(24).GetString());
+        Assert.Equal(new DateTime(2008, 6, 15), bestRow.Cell(28).GetDateTime());
+        var pendingRow = summary.RowsUsed().Single(r => r.Cell(1).GetString() == "Pending");
+        Assert.Equal("بانتظار التصحيح", pendingRow.Cell(2).GetString());
+        Assert.True(pendingRow.Cell(16).IsEmpty());
+        Assert.True(pendingRow.Cell(28).IsEmpty());
+        var allAttempts = workbook.Worksheet("كل المحاولات");
+        Assert.Contains(allAttempts.RowsUsed().Skip(1), row => row.Cell(2).GetString() == "8 من 10" && row.Cell(16).GetString() == "القاهرة");
         Assert.Equal(fixture.TargetId.ToString(), workbook.Worksheet("بيانات الكشف").Cell(3, 2).GetString());
         Assert.Equal(8, report.Data.Rows.Where(r => r.Student.Id == fixture.Student.Id && r.IsFinal).Max(r => r.Score));
     }
@@ -55,6 +74,12 @@ public sealed class AssessmentExportTests
         Assert.All(report.Data.Rows, row => { Assert.Null(row.Score); Assert.Null(row.AttemptId); });
         using var workbook = new XLWorkbook(new MemoryStream(AssessmentExportWorkbook.Build(report.Data, default)));
         Assert.Equal(fixture.AbsentIds.Length + 1, workbook.Worksheet("الغياب").LastRowUsed()!.RowNumber());
+        Assert.All(workbook.Worksheet("الغياب").RowsUsed().Skip(1), row =>
+        {
+            Assert.StartsWith("لم يسلّم", row.Cell(2).GetString());
+            Assert.Equal("القاهرة", row.Cell(16).GetString());
+            Assert.Equal("مدينة نصر", row.Cell(17).GetString());
+        });
         Assert.DoesNotContain(report.Data.Rows, row => row.Student.Id == fixture.CopyStudent.Id);
     }
 
@@ -113,6 +138,37 @@ public sealed class AssessmentExportTests
         Assert.Equal(expected.Order(), report.Data!.Rows.Select(r => r.Student.Id).Order());
     }
 
+    [Theory]
+    [InlineData("ar-EG")]
+    [InlineData("fr-FR")]
+    public void ExportedScoreBesideNamePreservesFractionsAndZeroAndLabelsUnfinishedResults(string culture)
+    {
+        var previousCulture = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(culture);
+            AssessmentExportRow[] rows =
+            [
+                new(new(Guid.NewGuid(), "كسور", "01000000000", null, null, null), Guid.NewGuid(), 40.5m, 50.5m, "تم التصحيح", null, null, null, true),
+                new(new(Guid.NewGuid(), "صفر", "01000000001", null, null, null), Guid.NewGuid(), 0m, 50m, "تم التصحيح", null, null, null, true),
+                new(new(Guid.NewGuid(), "معلق", "01000000002", null, null, null), Guid.NewGuid(), 4m, 50m, "بانتظار التصحيح", null, null, null, false),
+                new(new(Guid.NewGuid(), "سلم غير معروف", "01000000003", null, null, null), Guid.NewGuid(), 4m, null, "يحتاج تسوية سلم الدرجات", null, null, null, false)
+            ];
+            var report = new AssessmentExportReport(Guid.NewGuid(), AssessmentKind.Exam, "امتحان", "test", AssessmentExportSelection.Grades, rows, DateTime.UtcNow);
+            using var workbook = new XLWorkbook(new MemoryStream(AssessmentExportWorkbook.Build(report, default)));
+            foreach (var title in new[] { "درجات الطلاب", "كل المحاولات" })
+            {
+                var sheet = workbook.Worksheet(title);
+                Assert.Equal(new[] { "40.5 من 50.5", "0 من 50", "بانتظار التصحيح", "يحتاج تسوية سلم الدرجات" },
+                    sheet.RowsUsed().Skip(1).Select(row => row.Cell(2).GetString()));
+                Assert.Equal(40.5m, sheet.Cell(2, 8).GetValue<decimal>());
+                Assert.Equal(50.5m, sheet.Cell(2, 9).GetValue<decimal>());
+                Assert.True(sheet.Cell(2, 28).IsEmpty());
+            }
+        }
+        finally { CultureInfo.CurrentCulture = previousCulture; }
+    }
+
     private sealed class ExportFixture(SqliteConnection connection, AppDbContext db) : IAsyncDisposable
     {
         public AppDbContext Db { get; } = db;
@@ -161,6 +217,7 @@ public sealed class AssessmentExportTests
             student.StudentProfile!.StudentCode = "00001";
             var copyStudent = NewStudent("Copy only", studentRole);
             var pending = NewStudent("Pending", studentRole);
+            pending.StudentProfile = null;
             var missing = Enumerable.Range(0, 4).Select(n => NewStudent("Absent " + n, studentRole)).ToArray();
             var excluded = Enumerable.Range(0, 4).Select(n => NewStudent("Excluded " + n, studentRole)).ToArray();
             excluded[3].StudentProfile!.GradeLevel = GradeLevel.FirstSecondary;
@@ -232,7 +289,9 @@ public sealed class AssessmentExportTests
         private static User NewStudent(string name, Role role)
         {
             var user = NewUser(name, role);
-            user.StudentProfile = new() { User = user, EducationStage = EducationStage.Secondary, GradeLevel = GradeLevel.SecondaryGrade3 };
+            user.StudentProfile = new() { User = user, EducationStage = EducationStage.Secondary, GradeLevel = GradeLevel.SecondaryGrade3,
+                Governorate = "القاهرة", District = "مدينة نصر", Address = "عنوان تجريبي", SecondaryPhone = "01000000001",
+                SecondaryParentPhone = "01000000002", SchoolName = "مدرسة تجريبية", DateOfBirth = new DateTime(2008, 6, 15) };
             return user;
         }
 
