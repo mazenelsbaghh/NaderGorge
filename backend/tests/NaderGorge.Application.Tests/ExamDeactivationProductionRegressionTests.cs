@@ -70,7 +70,7 @@ public sealed class ExamDeactivationProductionRegressionTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Independent_lessons_allow_starting_current_homework_without_previous_exam(bool independent)
+    public async Task Independent_lessons_allow_starting_and_submitting_current_homework_without_previous_exam(bool independent)
     {
         await using var db = TestAppDbContextFactory.Create();
         var fixture = await SeedDisabledLessonExamAsync(db);
@@ -91,6 +91,12 @@ public sealed class ExamDeactivationProductionRegressionTests
             .Handle(new(homework.Id, fixture.StudentId), default);
         Assert.Equal(independent, response.Success);
         Assert.Equal(independent, await db.HomeworkSubmissions.AnyAsync(submission => submission.HomeworkId == homework.Id));
+        var submitted = await new NaderGorge.Application.Features.Homework.Commands.SubmitHomeworkCommandHandler(
+                db, new NoOpPublisher(), access, new NoOpJobEnqueuer())
+            .Handle(new(homework.Id, fixture.StudentId, [new(homework.Questions.Single().Id, "A")]), default);
+        Assert.Equal(independent, submitted.Success);
+        Assert.Equal(independent, await db.HomeworkSubmissions.AnyAsync(submission => submission.HomeworkId == homework.Id
+            && submission.Status == NaderGorge.Domain.Entities.Homework.SubmissionStatus.Graded));
     }
 
     [Theory]

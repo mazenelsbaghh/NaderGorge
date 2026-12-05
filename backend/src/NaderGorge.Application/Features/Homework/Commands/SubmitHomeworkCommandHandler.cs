@@ -62,6 +62,7 @@ public class SubmitHomeworkCommandHandler : IRequestHandler<SubmitHomeworkComman
                 .FirstOrDefaultAsync(cancellationToken);
 
             if (previousLesson != null &&
+                await LessonProgressionPolicy.RequiresPreviousAssessmentAsync(_dbContext, lesson.ContentSectionId, cancellationToken) &&
                 await _access.HasAccessToLessonAsync(request.StudentId, previousLesson.Id, cancellationToken))
             {
                 // 1. Previous exam
