@@ -79,7 +79,7 @@ public class StartHomeworkAttemptQueryHandler : IRequestHandler<StartHomeworkAtt
 
         // Find the previous lesson of this homework's lesson and enforce locks
         var lesson = await _dbContext.Lessons.FirstOrDefaultAsync(l => l.Id == homework.LessonId, ct);
-        if (lesson != null)
+        if (lesson != null && await LessonProgressionPolicy.RequiresPreviousAssessmentAsync(_dbContext, lesson.ContentSectionId, ct))
         {
             var previousLesson = await _dbContext.Lessons
                 .Where(l => l.ContentSectionId == lesson.ContentSectionId && l.Order < lesson.Order)

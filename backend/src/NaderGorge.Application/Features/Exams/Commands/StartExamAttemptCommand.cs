@@ -112,7 +112,7 @@ public class StartExamAttemptCommandHandler : IRequestHandler<StartExamAttemptCo
             }
         }
 
-        if (lesson != null)
+        if (lesson != null && await LessonProgressionPolicy.RequiresPreviousAssessmentAsync(_db, lesson.ContentSectionId, ct))
         {
             // Find previous lesson
             var previousLesson = await _db.Lessons

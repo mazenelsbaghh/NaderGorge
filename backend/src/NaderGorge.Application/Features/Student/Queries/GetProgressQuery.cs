@@ -155,6 +155,8 @@ public class GetProgressQueryHandler : IRequestHandler<GetProgressQuery, ApiResp
         int completedLessons = 0;
 
         var packageProgressList = new List<PackageProgressDto>();
+        var independentSectionIds = await LessonProgressionPolicy.IndependentSectionIdsAsync(
+            _db, packages.SelectMany(package => package.Lessons).Select(lesson => lesson.ContentSectionId).Distinct().ToArray(), ct);
 
         foreach (var pkg in packages)
         {
@@ -211,7 +213,7 @@ public class GetProgressQueryHandler : IRequestHandler<GetProgressQuery, ApiResp
                 bool blockedByPrevExam = false;
                 bool blockedByPrevHomework = false;
 
-                if (prevLesson != null)
+                if (prevLesson != null && !independentSectionIds.Contains(lesson.ContentSectionId))
                 {
                     blockedByPrevExam = prevLesson.ExamId.HasValue
                         && visibleExamIds.Contains(prevLesson.ExamId.Value)

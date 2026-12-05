@@ -131,6 +131,7 @@ public class GetLessonsQueryHandler : IRequestHandler<GetLessonsQuery, ApiRespon
         var listedLessons = lessons.Where(lesson => !hiddenLessonIds.Contains(lesson.Id)).ToList();
         var links = await LessonYouTubeLinks.ResolveAsync(_db, listedLessons.Select(lesson => lesson.Summary), ct);
         var dtos = new List<LessonSummaryDto>();
+        var requiresPreviousAssessment = await LessonProgressionPolicy.RequiresPreviousAssessmentAsync(_db, section.Id, ct);
         foreach (var lesson in listedLessons)
         {
             var hasAccess = accessibleLessonIds.Contains(lesson.Id);
@@ -140,7 +141,7 @@ public class GetLessonsQueryHandler : IRequestHandler<GetLessonsQuery, ApiRespon
                 .Where(candidate => candidate.Order < lesson.Order)
                 .OrderByDescending(candidate => candidate.Order)
                 .FirstOrDefault();
-            if (previousLesson != null && !accessibleLessonIds.Contains(previousLesson.Id))
+            if (!requiresPreviousAssessment || (previousLesson != null && !accessibleLessonIds.Contains(previousLesson.Id)))
                 previousLesson = null;
             var blockingState = GetBlockingState(lesson, previousLesson, satisfiedExamIds, blockingData);
             var videoSummaries = new List<LessonVideoSummaryDto>();

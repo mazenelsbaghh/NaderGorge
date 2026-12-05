@@ -20,6 +20,82 @@ public sealed class ExamDeactivationProductionRegressionTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task Independent_lessons_allow_current_exam_but_keep_current_lesson_gate(bool independent)
+    {
+        await using var db = TestAppDbContextFactory.Create();
+        var fixture = await SeedDisabledLessonExamAsync(db);
+        (await db.Exams.SingleAsync(exam => exam.Id == fixture.ExamId)).IsActive = true;
+        var currentExam = await AddCurrentExamAsync(db, fixture);
+        db.PlatformSettings.Add(new PlatformSetting
+        {
+            Key = LessonProgressionPolicy.IndependentSectionKey(independent ? fixture.SectionId : Guid.NewGuid()),
+            Value = "true"
+        });
+        await db.SaveChangesAsync();
+        var scope = new AcademicScopeService(db);
+        var archives = new ContentArchiveAccessService(db);
+        var access = new AccessCheckService(db, scope, archives);
+        var details = new GetLessonDetailQueryHandler(db, access, new TeacherAuthorizationService(db), scope, archives);
+
+        var before = await details.Handle(new(fixture.SecondLessonId, fixture.StudentId), default);
+        var list = await new GetLessonsQueryHandler(db, access, scope, archives)
+            .Handle(new(fixture.SectionId, fixture.StudentId), default);
+        var started = await new StartExamAttemptCommandHandler(db, access, archiveAccess: archives)
+            .Handle(new(currentExam.Id, fixture.StudentId), default);
+
+        Assert.True(before.Success, before.Message);
+        Assert.True(before.Data!.IsLocked);
+        Assert.Equal(!independent, before.Data.IsExamLocked);
+        Assert.Equal(independent ? currentExam.Id : fixture.ExamId, before.Data.BlockingExamId);
+        Assert.Equal(independent, started.Success);
+        Assert.True(list.Success, list.Message);
+        Assert.Equal(independent ? currentExam.Id : fixture.ExamId,
+            list.Data!.Single(lesson => lesson.Id == fixture.SecondLessonId).BlockingExamId);
+
+        db.StudentExamAttempts.Add(new StudentExamAttempt
+        {
+            UserId = fixture.StudentId, ExamId = currentExam.Id, IsPassed = true, SubmittedAt = DateTime.UtcNow
+        });
+        await db.SaveChangesAsync();
+        var after = await details.Handle(new(fixture.SecondLessonId, fixture.StudentId), default);
+        var progress = await new GetProgressQueryHandler(db, scope, archives).Handle(new(fixture.StudentId), default);
+        Assert.True(after.Success, after.Message);
+        Assert.Equal(!independent, after.Data!.IsLocked);
+        Assert.True(progress.Success, progress.Message);
+        Assert.Equal(!independent, Assert.Single(progress.Data!.Packages).Lessons
+            .Single(lesson => lesson.Id == fixture.SecondLessonId).IsLocked);
+        Assert.False(await db.StudentExamAttempts.AnyAsync(attempt => attempt.ExamId == fixture.ExamId));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Independent_lessons_allow_starting_current_homework_without_previous_exam(bool independent)
+    {
+        await using var db = TestAppDbContextFactory.Create();
+        var fixture = await SeedDisabledLessonExamAsync(db);
+        (await db.Exams.SingleAsync(exam => exam.Id == fixture.ExamId)).IsActive = true;
+        var homework = new NaderGorge.Domain.Entities.Homework.Homework
+        {
+            LessonId = fixture.SecondLessonId, Title = "Current homework", IsMandatory = true, TotalScore = 1,
+            Questions = [new() { Order = 1, BodyText = "Choose A", PointsActive = 1, PossibleAnswers = ["A", "B"], CorrectAnswerKey = "A" }]
+        };
+        db.Homeworks.Add(homework);
+        if (independent) db.PlatformSettings.Add(new PlatformSetting
+        {
+            Key = LessonProgressionPolicy.IndependentSectionKey(fixture.SectionId), Value = "true"
+        });
+        await db.SaveChangesAsync();
+        var access = new AccessCheckService(db);
+        var response = await new NaderGorge.Application.Features.Homework.Queries.StartHomeworkAttemptQueryHandler(db, access)
+            .Handle(new(homework.Id, fixture.StudentId), default);
+        Assert.Equal(independent, response.Success);
+        Assert.Equal(independent, await db.HomeworkSubmissions.AnyAsync(submission => submission.HomeworkId == homework.Id));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task LessonList_ReusesStudentPassesWithoutUnlockingUnpassedMandatoryExam(bool passed)
     {
         await using var db = TestAppDbContextFactory.Create();

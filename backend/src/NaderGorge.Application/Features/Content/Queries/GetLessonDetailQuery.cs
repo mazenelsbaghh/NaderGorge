@@ -312,6 +312,9 @@ public class GetLessonDetailQueryHandler : IRequestHandler<GetLessonDetailQuery,
             .OrderByDescending(l => l.Order)
             .FirstOrDefaultAsync(ct);
 
+        if (!await LessonProgressionPolicy.RequiresPreviousAssessmentAsync(_db, lesson.ContentSectionId, ct))
+            previousLesson = null;
+
         var hasPreviousLessonAccess = previousLesson != null &&
             await _access.HasAccessToLessonAsync(request.UserId, previousLesson.Id, ct);
 
