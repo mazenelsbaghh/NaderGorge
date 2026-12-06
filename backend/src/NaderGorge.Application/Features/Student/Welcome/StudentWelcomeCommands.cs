@@ -26,6 +26,8 @@ public sealed class StudentWelcomeCommandHandler(IAppDbContext db, TimeProvider?
         // One atomic update arbitrates concurrent devices/tabs; no Redis or browser flag is authoritative.
         var claimed = await db.StudentProfiles
             .Where(p => p.UserId == request.UserId
+                && !db.PlatformSettings.Any(setting => setting.Key == PlatformSettingKeys.StudentWelcomeEnabled
+                    && setting.Value.Trim().ToLower() == "false")
                 && (p.WelcomeClaimExpiresAt == null || p.WelcomeClaimExpiresAt <= now)
                 && (p.FirstWelcomeCompletedAt == null || p.LastWelcomeDate == null || p.LastWelcomeDate < today))
             .ExecuteUpdateAsync(update => update

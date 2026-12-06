@@ -86,6 +86,39 @@ public sealed class StudentWelcomeTests
         Assert.False((await fixture.Handler.Handle(new CompleteStudentWelcomeCommand(missing, Guid.NewGuid()), default)).Data);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AdminCanDisableAndReenableFirstAndReturningWelcomeWithoutResettingStudentHistory(bool returning)
+    {
+        await using var fixture = await Fixture.Create();
+        var handler = fixture.Handler;
+        if (returning)
+        {
+            var first = (await fixture.Claim()).Data!;
+            await handler.Handle(new CompleteStudentWelcomeCommand(fixture.UserId, first.Token), default);
+            fixture.Clock.Now = fixture.Clock.Now.AddDays(1);
+        }
+        var setting = new PlatformSetting { Key = PlatformSettingKeys.StudentWelcomeEnabled, Value = " FALSE " };
+        fixture.Db.PlatformSettings.Add(setting);
+        await fixture.Db.SaveChangesAsync();
+        var before = await fixture.Db.StudentProfiles.AsNoTracking().SingleAsync();
+
+        Assert.Null((await handler.Handle(new ClaimStudentWelcomeCommand(fixture.UserId), default)).Data);
+        var disabled = await fixture.Db.StudentProfiles.AsNoTracking().SingleAsync();
+        Assert.Equal(before.FirstWelcomeCompletedAt, disabled.FirstWelcomeCompletedAt);
+        Assert.Equal(before.LastWelcomeDate, disabled.LastWelcomeDate);
+        Assert.Equal(before.WelcomeClaimToken, disabled.WelcomeClaimToken);
+        Assert.Equal(before.WelcomeClaimExpiresAt, disabled.WelcomeClaimExpiresAt);
+
+        setting.Value = "true";
+        await fixture.Db.SaveChangesAsync();
+        var claim = (await handler.Handle(new ClaimStudentWelcomeCommand(fixture.UserId), default)).Data;
+        Assert.NotNull(claim);
+        Assert.Equal(returning ? "returning" : "first", claim.Kind);
+        Assert.Equal(before.FirstWelcomeCompletedAt, (await fixture.Db.StudentProfiles.AsNoTracking().SingleAsync()).FirstWelcomeCompletedAt);
+    }
+
     [Fact]
     public async Task StatsCountFirstCompletionOnlyAndExcludeDeletedAccounts()
     {

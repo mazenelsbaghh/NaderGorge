@@ -3,7 +3,6 @@ const mode = new URLSearchParams(location.search).get("welcome") === "first" ? "
 const welcome = welcomeScenes[mode];
 const scene = document.getElementById("scene");
 const character = document.getElementById("character");
-const skip = document.getElementById("skipWelcome");
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 const duration = mode === "first" ? 15900 : 12650;
 let frame;
@@ -33,12 +32,10 @@ let mouthOpen = 0;
 scene.dataset.phase = "playing";
 document.getElementById("endTitle").innerHTML = welcome.endTitle;
 document.getElementById("endMessage").textContent = welcome.endMessage;
-const skipTimer = setTimeout(() => { skip.hidden = false; }, 60000);
 function stop() {
   dismissed = true;
   voice.pause();
   cancelAnimationFrame(frame);
-  clearTimeout(skipTimer);
 }
 function dismiss(completed = false) {
   if (dismissed) return;
@@ -74,7 +71,6 @@ function tick() {
   if (elapsed >= duration) return dismiss(true);
   frame = requestAnimationFrame(tick);
 }
-skip.addEventListener("click", () => dismiss());
 window.addEventListener("pagehide", stop);
 window.addEventListener("message", event => {
   if (event.origin === location.origin && event.source === parent && event.data?.type === "mim-stop") stop();
@@ -100,7 +96,5 @@ async function start() {
     starting = false;
   }
 }
-document.addEventListener("pointerdown", event => {
-  if (!event.target.closest("#skipWelcome")) void start();
-});
+document.addEventListener("pointerdown", () => { void start(); });
 void start();

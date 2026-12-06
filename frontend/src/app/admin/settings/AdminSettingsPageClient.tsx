@@ -450,6 +450,7 @@ export default function AdminSettingsPageClient() {
   const [activeTab, setActiveTab] = useState<'settings' | 'bunny-libraries' | 'player' | 'whatsapp' | 'messenger' | 'roles' | 'welcome' | 'exams'>('settings');
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
+  const [settingsLoaded, setSettingsLoaded] = useState(false);
 
   // Settings States
   const [settings, setSettings] = useState<Record<string, string>>({
@@ -545,6 +546,7 @@ export default function AdminSettingsPageClient() {
 
   const loadData = useCallback(async () => {
     setIsLoading(true);
+    setSettingsLoaded(false);
     try {
       const settingsData = await adminService.getPlatformSettings();
       if (settingsData && Array.isArray(settingsData)) {
@@ -553,6 +555,7 @@ export default function AdminSettingsPageClient() {
           settingsRecord[s.key] = s.value;
         });
         setSettings(prev => ({ ...prev, ...settingsRecord }));
+        setSettingsLoaded(true);
       }
 
       const rolesData = await adminService.listRoles();
@@ -575,6 +578,13 @@ export default function AdminSettingsPageClient() {
 
   const handleSettingChange = (key: string, value: string) => {
     setSettings(prev => ({ ...prev, [key]: value }));
+  };
+
+  const handleWelcomeEnabledChange = async (enabled: boolean) => {
+    const saved = await adminService.updatePlatformSettings({ StudentWelcomeEnabled: String(enabled) });
+    if (!saved.success) throw new Error(saved.message || 'تعذر حفظ إعداد ترحيب ميم.');
+    handleSettingChange('StudentWelcomeEnabled', String(enabled));
+    toast.success(enabled ? 'تم تشغيل ترحيب ميم' : 'تم إيقاف ترحيب ميم');
   };
 
   const handleSaveSettings = async () => {
@@ -1157,7 +1167,9 @@ export default function AdminSettingsPageClient() {
                 </div>
               </motion.div>
             ) : activeTab === 'welcome' ? (
-              <StudentWelcomeStats key="welcome-stats" />
+              <StudentWelcomeStats key="welcome-stats"
+                enabled={settingsLoaded ? settings.StudentWelcomeEnabled?.trim().toLowerCase() !== 'false' : null}
+                onEnabledChange={handleWelcomeEnabledChange} />
             ) : activeTab === 'bunny-libraries' ? (
               <motion.div
                 key="bunny-libraries-tab"

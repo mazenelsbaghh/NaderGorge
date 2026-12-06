@@ -21,6 +21,10 @@ public class UpdatePlatformSettingsCommandHandler : IRequestHandler<UpdatePlatfo
 
     public async Task<ApiResponse<bool>> Handle(UpdatePlatformSettingsCommand request, CancellationToken cancellationToken)
     {
+        if (request.Settings.TryGetValue(PlatformSettingKeys.StudentWelcomeEnabled, out var welcomeEnabled)
+            && !bool.TryParse(welcomeEnabled, out _))
+            return ApiResponse<bool>.Fail("اختر تشغيل ترحيب ميم أو إيقافه.");
+
         foreach (var key in new[] { PlatformSettingKeys.YouTubeQualityBottomCoverPercent, PlatformSettingKeys.YouTubeQualityMobileBottomCoverPercent })
         {
             if (request.Settings.TryGetValue(key, out var bottomCover)

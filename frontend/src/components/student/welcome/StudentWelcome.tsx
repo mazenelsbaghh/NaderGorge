@@ -15,6 +15,7 @@ export function StudentWelcome({ onSettled }: { onSettled: () => void }) {
   const isStudent = user?.roles.includes('Student');
   const dialogRef = useRef<HTMLDialogElement>(null);
   const frameRef = useRef<HTMLIFrameElement>(null);
+  const skipRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     if (!userId || !isStudent) { onSettled(); return; }
@@ -58,6 +59,8 @@ export function StudentWelcome({ onSettled }: { onSettled: () => void }) {
       onSettled();
     }
 
+    skipRef.current = () => { void finish(false); };
+
     async function check() {
       if (disposed || requesting || claim || document.hidden || checkedDay === cairoDay()) return;
       // Respect existing contract, security and other student dialogs before greeting.
@@ -77,7 +80,7 @@ export function StudentWelcome({ onSettled }: { onSettled: () => void }) {
         const pose = options[Math.floor(Math.random() * options.length)];
         previousPose = pose;
         dialog.dataset.pose = pose;
-        frame.src = `/mim-welcome/embedded.html?welcome=${result.kind}&pose=${pose}`;
+        frame.src = `/mim-welcome/embedded.html?welcome=${result.kind}&pose=${pose}&v=20261206`;
         dialog.showModal();
         // A stalled download/autoplay prompt cannot hold the UI or a database lease forever.
         expiryTimer = setTimeout(() => void finish(false), 120_000);
@@ -104,6 +107,7 @@ export function StudentWelcome({ onSettled }: { onSettled: () => void }) {
     dialog.addEventListener('cancel', cancel);
     return () => {
       disposed = true;
+      skipRef.current = null;
       clearTimeout(startup);
       clearTimeout(expiryTimer);
       clearInterval(poll);
@@ -119,6 +123,7 @@ export function StudentWelcome({ onSettled }: { onSettled: () => void }) {
   }, [userId, isStudent, onSettled]);
 
   return <dialog ref={dialogRef} className={styles.dialog} aria-label="ترحيب ميم في مسار">
+    <button type="button" className={styles.skip} onClick={() => skipRef.current?.()} aria-label="تخطّي ترحيب ميم">تخطّي</button>
     <iframe ref={frameRef} title="ميم يرحّب بيك" allow="autoplay" className={styles.frame} />
   </dialog>;
 }

@@ -39,6 +39,7 @@ public static class PlatformSettingKeys
     public const string WatermarkBackgroundOpacity = "WatermarkBackgroundOpacity";
     public const string WatermarkTextShadow = "WatermarkTextShadow";
     public const string MaintenanceMode = "MaintenanceMode";
+    public const string StudentWelcomeEnabled = "StudentWelcomeEnabled";
     public const string MaintenanceMessage = "MaintenanceMessage";
     public const string ParentAppUpdateRequired = "ParentAppUpdateRequired";
     public const string ParentAppUpdateUrl = "ParentAppUpdateUrl";

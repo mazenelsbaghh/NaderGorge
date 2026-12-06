@@ -13,10 +13,24 @@ type WelcomeStats = {
 };
 const number = new Intl.NumberFormat('ar-EG', { maximumFractionDigits: 1 });
 
-export function StudentWelcomeStats() {
+export function StudentWelcomeStats({ enabled, onEnabledChange }: {
+  enabled: boolean | null;
+  onEnabledChange: (enabled: boolean) => Promise<void>;
+}) {
   const [stats, setStats] = useState<WelcomeStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
+
+  async function toggleWelcome() {
+    if (enabled === null || saving) return;
+    setSaving(true);
+    setSaveFailed(false);
+    try { await onEnabledChange(!enabled); }
+    catch { setSaveFailed(true); }
+    finally { setSaving(false); }
+  }
   const load = useCallback(async (signal?: AbortSignal) => {
     setLoading(true);
     setFailed(false);
@@ -52,6 +66,22 @@ export function StudentWelcomeStats() {
           <RefreshCw size={16} aria-hidden="true" />{loading ? 'جارٍ التحديث…' : 'تحديث الأرقام'}
         </button>
       </div>
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--admin-border)] pb-5">
+        <div className="max-w-2xl">
+          <h3 className="font-bold text-[var(--admin-text)]">تشغيل ترحيب ميم</h3>
+          <p className="mt-1 text-sm leading-7 text-[var(--admin-muted)]">التحكم في ترحيب البداية وترحيب الرجوع للطلاب. يُحفظ التغيير مباشرة، ويقدر الطالب يختار «تخطّي» من بداية الترحيب.</p>
+        </div>
+        <button type="button" role="switch" aria-label="تشغيل ترحيب ميم" aria-checked={enabled === true}
+          aria-busy={saving} disabled={enabled === null || saving} onClick={() => void toggleWelcome()}
+          className="inline-flex min-h-11 items-center gap-3 rounded-xl px-2 text-sm font-bold text-[var(--admin-text)] hover:bg-[var(--admin-card-soft)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--admin-primary)] disabled:cursor-not-allowed disabled:opacity-50">
+          <span aria-hidden="true" className={`relative h-7 w-12 shrink-0 rounded-full transition-colors ${enabled ? 'bg-[var(--admin-primary)]' : 'bg-[var(--admin-border)]'}`}>
+            <span className={`absolute top-1 h-5 w-5 rounded-full bg-white transition-transform ${enabled ? 'left-1 translate-x-5' : 'left-1'}`} />
+          </span>
+          <span role="status">{saving ? 'جارٍ الحفظ…' : enabled === null ? 'الحالة غير متاحة' : enabled ? 'مفعّل' : 'متوقف'}</span>
+        </button>
+      </div>
+      {enabled === null && <p role="alert" className="text-sm text-[var(--admin-text)]">تعذر تحميل حالة الترحيب. أعد تحميل الصفحة قبل تغيير الإعداد.</p>}
+      {saveFailed && <p role="alert" className="text-sm text-[var(--admin-text)]">تعذر حفظ إعداد الترحيب. لم تتغير الحالة؛ حاول مرة أخرى.</p>}
       {failed && <p role="alert" className="text-sm text-[var(--admin-text)]">تعذّر تحديث الإحصائيات. جرّب التحديث مرة أخرى.{stats ? ' الأرقام الظاهرة من آخر تحميل ناجح.' : ''}</p>}
       {!stats && loading && <p role="status" className="text-sm text-[var(--admin-muted)]">جارٍ تحميل إحصائيات الترحيب…</p>}
       {stats && <>
@@ -70,7 +100,7 @@ export function StudentWelcomeStats() {
           <div className="mb-3 flex items-center justify-between text-sm text-[var(--admin-text)]"><span>نسبة إكمال ترحيب البداية</span><strong>{number.format(stats.completionPercent)}٪</strong></div>
           <progress aria-label="نسبة إكمال ترحيب البداية" max={100} value={stats.completionPercent} className="h-2 w-full overflow-hidden rounded-full accent-[var(--admin-primary)]" />
         </div>
-        <p className="text-xs leading-6 text-[var(--admin-muted)]">تشمل «لم يكملوا» من لم يظهر لهم الترحيب ومن أغلقوه قبل النهاية. الأرقام تشمل الحسابات الموقوفة وتستبعد المحذوفة. «اليوم» بتوقيت مصر؛ ترحيب الرجوع اليومي لا يزيد عدد إكمال ترحيب البداية.</p>
+        <p className="text-xs leading-6 text-[var(--admin-muted)]">تشمل «لم يكملوا» من لم يظهر لهم الترحيب ومن اختاروا تخطيه أو أغلقوه قبل النهاية. الأرقام تشمل الحسابات الموقوفة وتستبعد المحذوفة. «اليوم» بتوقيت مصر؛ ترحيب الرجوع اليومي لا يزيد عدد إكمال ترحيب البداية.</p>
       </>}
     </section>
   );
