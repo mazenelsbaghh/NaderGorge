@@ -8,6 +8,97 @@ namespace NaderGorge.Application.Tests;
 
 public class GetLatestPassedExamResultQueryTests
 {
+    // Ashraf comprehensive, 2026-12-06: all 1,274 submitted students had no audio in their snapshots.
+    [Theory]
+    [InlineData(null, "/uploads/audio/added-correction.mp3")]
+    [InlineData(" ", "/uploads/audio/added-correction.mp3")]
+    [InlineData("/uploads/audio/saved-correction.mp3", "/uploads/audio/saved-correction.mp3")]
+    public async Task CorrectionAddedAfterSubmissionAppearsWithoutChangingSavedResults(string? savedAudio, string expectedAudio)
+    {
+        await using var db = TestAppDbContextFactory.Create();
+        var student = await TestAppDbContextFactory.SeedUserAsync(db, "Audio review student", "520");
+        var (exam, examQuestion, question, correctOption, _) = await TestAppDbContextFactory.SeedFindTheMistakeExamAsync(db);
+        question.AudioUrl = savedAudio;
+        var attempt = await TestAppDbContextFactory.SeedAttemptAsync(db, exam.Id, student.Id);
+        var savedDefinition = attempt.DefinitionSnapshotJson;
+        var originalText = question.Text;
+        attempt.Evaluation = "ممتاز";
+        attempt.IsPassed = true;
+        attempt.ScoreAchieved = 2;
+        var answer = db.StudentAnswers.Single(a => a.StudentExamAttemptId == attempt.Id);
+        answer.SelectedOptionId = correctOption.Id;
+        answer.IsCorrect = true;
+        answer.PointsAwarded = 2;
+        question.AudioUrl = "/uploads/audio/added-correction.mp3";
+        question.Text = "Changed after submission";
+        exam.TotalScore = examQuestion.Points = 999;
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        var direct = await new GetExamAttemptResultQueryHandler(db).Handle(new(attempt.Id, student.Id), default);
+        var latest = await new GetLatestPassedExamResultQueryHandler(db, AllowAccess.Instance)
+            .Handle(new(exam.Id, student.Id), default);
+
+        foreach (var response in new[] { direct, latest })
+        {
+            Assert.True(response.Success, response.Message);
+            Assert.Equal(2, response.Data!.ScoreAchieved);
+            Assert.Equal(2, response.Data.TotalScore);
+            var review = Assert.Single(response.Data.Questions);
+            Assert.Equal(expectedAudio, review.AudioUrl);
+            Assert.Equal(originalText, review.QuestionText);
+            Assert.Equal("rise", review.SelectedOptionText);
+            Assert.True(review.IsCorrect);
+            Assert.Equal(2, review.PointsAwarded);
+        }
+        Assert.Equal(savedDefinition, db.StudentExamAttempts.Single(a => a.Id == attempt.Id).DefinitionSnapshotJson);
+        Assert.Equal(2, db.StudentExamAttempts.Single(a => a.Id == attempt.Id).ScoreAchieved);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LateCorrectionDoesNotLeakForHiddenAnswersOrAReplacementQuestion(bool replaceQuestion)
+    {
+        await using var db = TestAppDbContextFactory.Create();
+        var student = await TestAppDbContextFactory.SeedUserAsync(db, "Private review student", "521");
+        var (exam, examQuestion, question, _, _) = await TestAppDbContextFactory.SeedFindTheMistakeExamAsync(db);
+        var attempt = await TestAppDbContextFactory.SeedAttemptAsync(db, exam.Id, student.Id);
+        attempt.Evaluation = "ممتاز";
+        attempt.IsPassed = true;
+        if (replaceQuestion)
+        {
+            var replacement = new QuestionBankItem
+            {
+                Id = Guid.NewGuid(), Text = "Different question at the same position",
+                AudioUrl = "/uploads/audio/unrelated.mp3"
+            };
+            db.QuestionBankItems.Add(replacement);
+            examQuestion.QuestionBankItemId = replacement.Id;
+            examQuestion.Question = replacement;
+        }
+        else
+        {
+            question.AudioUrl = "/uploads/audio/hidden.mp3";
+            exam.ShowAnswersToStudents = false;
+        }
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        var direct = await new GetExamAttemptResultQueryHandler(db).Handle(new(attempt.Id, student.Id), default);
+        var latest = await new GetLatestPassedExamResultQueryHandler(db, AllowAccess.Instance)
+            .Handle(new(exam.Id, student.Id), default);
+
+        foreach (var response in new[] { direct, latest })
+        {
+            Assert.True(response.Success, response.Message);
+            if (replaceQuestion)
+                Assert.Null(Assert.Single(response.Data!.Questions).AudioUrl);
+            else
+                Assert.Empty(response.Data!.Questions);
+        }
+    }
+
     [Fact]
     public async Task ResultUsesAttemptDefinitionAfterQuestionAndExamAreEdited()
     {

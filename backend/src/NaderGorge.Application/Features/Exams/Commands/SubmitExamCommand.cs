@@ -112,6 +112,7 @@ public class SubmitExamCommandHandler : IRequestHandler<SubmitExamCommand, ApiRe
         }
 
         var allowRetake = !exam.SingleAttemptOnly;
+        var currentExam = exam;
         exam = AssessmentDefinitionSnapshot.ResolveExam(exam, attempt.DefinitionSnapshotJson);
 
         if (attempt.DefinitionSnapshotJson is not null
@@ -422,7 +423,7 @@ public class SubmitExamCommandHandler : IRequestHandler<SubmitExamCommand, ApiRe
 
                 return ApiResponse<ExamResultDto>.Ok(
                     ExamResultBuilder.Build(
-                        exam,
+                        currentExam,
                         persistedAttempt,
                         persistedBlocksNextLesson,
                         persistedLesson?.Id,
@@ -437,7 +438,7 @@ public class SubmitExamCommandHandler : IRequestHandler<SubmitExamCommand, ApiRe
         }
 
         var result = ExamResultBuilder.Build(
-            exam,
+            currentExam,
             attempt,
             blocksNextLesson,
             lesson?.Id,

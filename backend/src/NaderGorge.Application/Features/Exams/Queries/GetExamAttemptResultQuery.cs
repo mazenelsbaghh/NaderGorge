@@ -60,6 +60,7 @@ public class GetExamAttemptResultQueryHandler : IRequestHandler<GetExamAttemptRe
             return ApiResponse<ExamResultDto>.Fail("Exam not found");
         }
 
+        var currentExam = exam;
         exam = AssessmentDefinitionSnapshot.ResolveExam(exam, attempt.DefinitionSnapshotJson);
 
         var lesson = await _db.Lessons
@@ -90,7 +91,7 @@ public class GetExamAttemptResultQueryHandler : IRequestHandler<GetExamAttemptRe
             && AssessmentDefinitionSnapshot.Read(attempt.DefinitionSnapshotJson, "exam", attempt.ExamId).Revision?.RequiresReview == true)
             resultState = "PartiallyGraded";
         var result = ExamResultBuilder.Build(
-            exam,
+            currentExam,
             attempt,
             blocksNextLesson: !attempt.IsPassed
                 && attempt.Evaluation != ExamAccessPolicy.PendingReviewEvaluation

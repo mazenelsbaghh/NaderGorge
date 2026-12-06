@@ -62,6 +62,8 @@ internal static class ExamResultBuilder
         var scale = AssessmentAttemptScaleNormalizer.Project(
             attempt.DefinitionSnapshotJson, attempt.ExamId, attempt.ScoreAchieved,
             attempt.IsPassed, attempt.IsTimeExpired, awardedPoints);
+        var currentAudioByBankQuestionId = exam.ExamQuestions
+            .ToDictionary(q => q.Question.Id, q => q.Question.AudioUrl);
         exam = AssessmentDefinitionSnapshot.ResolveExam(exam, scale.Definition.ToJson());
         var questionReviews = exam.ExamQuestions
             .OrderBy(q => q.Order)
@@ -83,7 +85,7 @@ internal static class ExamResultBuilder
                     !excluded && (snapshot?.IsCorrect ?? false),
                     excluded ? 0 : snapshot?.PointsAwarded ?? 0,
                     canRevealCorrectAnswer ? correctText : null,
-                    canRevealCorrectAnswer ? eq.Question.AudioUrl : null,
+                    canRevealCorrectAnswer ? CorrectionAudio(eq.Question, currentAudioByBankQuestionId) : null,
                     eq.Question.ImageUrl,
                     canRevealCorrectAnswer
                         ? eq.Question.WrittenCorrection
@@ -118,6 +120,14 @@ internal static class ExamResultBuilder
             EssayScoreStatus: EssayScoreStatus(exam, questionReviews),
             ScoreVisible: exam.ShowScoreToStudents
         );
+    }
+
+    private static string? CorrectionAudio(QuestionBankItem question, IReadOnlyDictionary<Guid, string?> currentAudioByBankQuestionId)
+    {
+        // Explanations added after submission must not replace the saved grading definition.
+        return !string.IsNullOrWhiteSpace(question.AudioUrl)
+            ? question.AudioUrl
+            : currentAudioByBankQuestionId.GetValueOrDefault(question.Id);
     }
 
     private static string EssayScoreStatus(Exam exam, IReadOnlyList<ExamQuestionReviewDto> reviews)

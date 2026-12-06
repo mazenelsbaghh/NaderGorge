@@ -84,6 +84,7 @@ public class GetLatestPassedExamResultQueryHandler : IRequestHandler<GetLatestPa
         if (attempt.DefinitionSnapshotJson is null)
             return ApiResponse<ExamResultDto>.Fail(AssessmentAttemptScaleNormalizer.UnsupportedLegacyMessage);
 
+        var currentExam = exam;
         exam = AssessmentDefinitionSnapshot.ResolveExam(exam, attempt.DefinitionSnapshotJson);
 
         var answers = await _db.StudentAnswers
@@ -110,7 +111,7 @@ public class GetLatestPassedExamResultQueryHandler : IRequestHandler<GetLatestPa
         }
 
         var result = ExamResultBuilder.Build(
-            exam,
+            currentExam,
             attempt,
             blocksNextLesson: false,
             lesson?.Id,
