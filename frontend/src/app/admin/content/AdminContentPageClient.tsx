@@ -8,6 +8,8 @@ import {
 } from 'lucide-react';
 import { AdminPage, AdminPageSkeleton, AdminStatCard, AdminTabBar, AiOutputLanguageField, ContentArchiveControl, ContentSummaryPanel } from '@/components/admin';
 import { AssistantShellChrome } from '@/components/assistant/AssistantShellChrome';
+import { OrganizationalCourseTree } from '@/components/admin/OrganizationalCourseTree';
+import type { OrganizationalCourseDto } from '@/services/content-service';
 import { contentService, CONTENT_CACHE_KEYS, PACKAGE_CONTENT_MODE_OPTIONS, getContentRootLabel, getContentRootOption, PackageDto, TermDto, ContentSectionDto, LessonSummaryDto, type ContentSummaryTeacherDto, type PackageContentMode } from '@/services/content-service';
 import { adminService } from '@/services/admin-service';
 import { teacherService, SubjectDto, TeacherDto } from '@/services/teacher-service';
@@ -617,6 +619,7 @@ export default function AdminContentPageClient({ mode }: { mode?: 'admin' | 'ass
   const user = useAuthStore((state) => state.user);
   const canManageUsers = Boolean(user?.roles.includes('Admin') || user?.permissions.includes('users.manage'));
   const [packages, setPackages] = useState<PackageDto[]>([]);
+  const [organizationalCourses, setOrganizationalCourses] = useState<OrganizationalCourseDto[]>([]);
   const [subjects, setSubjects] = useState<SubjectDto[]>([]);
   const [teachers, setTeachers] = useState<ContentTeacher[]>([]);
   const [summaryTeachers, setSummaryTeachers] = useState<ContentSummaryTeacherDto[]>([]);
@@ -649,14 +652,16 @@ export default function AdminContentPageClient({ mode }: { mode?: 'admin' | 'ass
     try {
       setLoading(true);
       setLoadError('');
-      const [packagesRes, subjectsRes, summaryTeachersRes, teachersRes] = await Promise.all([
+      const [packagesRes, subjectsRes, summaryTeachersRes, teachersRes, organizationalCoursesRes] = await Promise.all([
         contentService.getPackages(),
         teacherService.getSubjects(),
         contentService.getContentSummaryTeachers(),
         canManageUsers ? teacherService.getTeachers().catch(() => null) : Promise.resolve(null),
+        contentService.getOrganizationalCourses(),
       ]);
       if (loadSequence !== loadSequenceRef.current) return;
       setPackages(packagesRes.data?.data ?? []);
+      setOrganizationalCourses(organizationalCoursesRes.data.data ?? []);
       setSubjects(subjectsRes.data ?? []);
       const contentTeachers = summaryTeachersRes.data?.data ?? [];
       setSummaryTeachers(contentTeachers);
@@ -687,8 +692,15 @@ export default function AdminContentPageClient({ mode }: { mode?: 'admin' | 'ass
   }, [loadPackages]);
 
   // Filter packages based on search, subject, and teacher
+  const matchingCoursePackageIds = new Set(organizationalCourses
+    .flatMap(course => {
+      if (!search.trim()) return [];
+      const courseMatches = course.name.toLowerCase().includes(search.trim().toLowerCase());
+      return course.groups.filter(group => courseMatches || group.name.includes(search.trim()))
+        .flatMap(group => group.packageIds);
+    }));
   const filtered = packages.filter((p) => {
-    const matchesSearch = !search.trim() || p.name.toLowerCase().includes(search.toLowerCase());
+    const matchesSearch = !search.trim() || p.name.toLowerCase().includes(search.trim().toLowerCase()) || matchingCoursePackageIds.has(p.id);
     const matchesSubject = selectedSubjectId === 'All' || p.subjectId === selectedSubjectId;
     const matchesTeacher = activeTeacherId ? p.teacherId === activeTeacherId : (selectedTeacherId === 'All' || p.teacherId === selectedTeacherId);
     const isArchived = (p.archiveMode ?? 'None') !== 'None';
@@ -711,6 +723,8 @@ export default function AdminContentPageClient({ mode }: { mode?: 'admin' | 'ass
   const activeTeacher = teachers.find(t => t.id === activeTeacherId);
   const activeSummaryTeacher = summaryTeachers.find(teacher => teacher.id === activeTeacherId);
   const activeTeacherName = activeTeacher?.fullName ?? activeSummaryTeacher?.fullName;
+  const teacherOrganizationalCourses = organizationalCourses.filter(course => course.teacherId === activeTeacherId);
+  const organizedPackageIds = new Set(teacherOrganizationalCourses.flatMap(course => course.groups.flatMap(group => group.packageIds)));
 
   const Shell = mode === 'assistant' ? AssistantShellChrome : AdminPage;
   const shellActivePath = mode === 'assistant' ? '/assistant/content' : '/admin/content';
@@ -868,7 +882,15 @@ export default function AdminContentPageClient({ mode }: { mode?: 'admin' | 'ass
               {/* Package list */}
               <div className="space-y-4">
                 {filtered.length > 0 ? (
-                  filtered.map((pkg) => <PackageCard key={pkg.id} pkg={pkg} onChanged={loadPackages} />)
+                  <>
+                    {teacherOrganizationalCourses.map(course => (
+                      <OrganizationalCourseTree key={course.id} course={course} packages={filtered}
+                        renderPackage={pkg => <PackageCard key={pkg.id} pkg={pkg} onChanged={loadPackages} />} />
+                    ))}
+                    {filtered.filter(pkg => !organizedPackageIds.has(pkg.id)).map(pkg => (
+                      <PackageCard key={pkg.id} pkg={pkg} onChanged={loadPackages} />
+                    ))}
+                  </>
                 ) : (
                   <div className="text-center py-10 rounded-2xl border border-dashed border-[var(--admin-border)] bg-[var(--admin-card-soft)] text-sm text-[var(--admin-muted)] font-bold">
                     لا توجد باقات مضافة لهذا المعلم تلتزم بشروط الفلترة.

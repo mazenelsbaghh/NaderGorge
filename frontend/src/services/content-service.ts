@@ -76,6 +76,13 @@ export interface PackageDto {
   archivedAt?: string | null;
 }
 
+export interface OrganizationalCourseDto {
+  id: string;
+  teacherId: string;
+  name: string;
+  groups: { name: string; packageIds: string[] }[];
+}
+
 export type ContentRootPurchaseReference = {
   contentType: 'Package' | 'Term' | 'Month' | 'Lesson';
   contentId: string;
@@ -397,6 +404,8 @@ export const contentService = {
   getPackages: (options?: { force?: boolean; signal?: AbortSignal }): Promise<PackagesResponse> => {
     return apiClient.get('/content/packages', { signal: options?.signal });
   },
+  getOrganizationalCourses: () =>
+    apiClient.get<ContentApiResponse<OrganizationalCourseDto[]>>('/admin/content/organizational-courses'),
   getTerms: (packageId: string, includeSystemContainers = false) =>
     apiClient.get<ContentListApiResponse<TermDto>>(`/content/packages/${packageId}/terms`, {
       params: includeSystemContainers ? { includeSystemContainers: true } : undefined,
