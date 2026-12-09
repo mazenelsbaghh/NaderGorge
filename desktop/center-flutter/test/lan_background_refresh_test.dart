@@ -38,6 +38,7 @@ class _LanFixture {
   _HeldState? holdNextState, holdNextCommand;
   final held = <_HeldState>[];
   bool corruptNextState = false, loseNextCommand = false;
+  Duration loginResponseDelay = Duration.zero;
   int stateRequests = 0, commandRequests = 0;
   LanController? controller;
   CenterStore? workspace;
@@ -137,6 +138,10 @@ class _LanFixture {
       (all, chunk) => all..addAll(chunk),
     );
     var status = response.statusCode;
+    if (request.uri.path == '/api/login' &&
+        loginResponseDelay > Duration.zero) {
+      await Future<void>.delayed(loginResponseDelay);
+    }
     if (request.uri.path == '/api/state') {
       stateRequests++;
       if (corruptNextState) {
@@ -344,6 +349,59 @@ void main() {
       expect(controller.configuration!.deviceToken, pairing.deviceToken);
       await fixture.login();
       expect(fixture.remote.students.single.id, fixture.student.id);
+    },
+  );
+
+  test('login accepts a host response within the gateway deadline', () async {
+    fixture.remote.signOut();
+    await fixture.remote.refreshRemote();
+    expect(fixture.remote.remoteConnected, isTrue);
+    expect(fixture.remote.currentUser, isNull);
+    fixture.loginResponseDelay = const Duration(seconds: 21);
+    await fixture.login();
+    expect(fixture.remote.currentUser!.name, 'cashier');
+    expect(fixture.remote.students.single.id, fixture.student.id);
+  });
+
+  test(
+    'login distinguishes rejected credentials from lost connectivity',
+    () async {
+      fixture.remote.signOut();
+      await fixture.remote.refreshRemote();
+      await expectLater(
+        fixture.remote.signIn('cashier', 'incorrect-password'),
+        throwsA(isA<CenterException>()),
+      );
+      expect(fixture.remote.remoteConnected, isTrue);
+      await fixture.gateway.stop();
+      await expectLater(
+        fixture.login(),
+        throwsA(isA<LanConnectionException>()),
+      );
+      expect(fixture.remote.remoteConnected, isFalse);
+      expect(fixture.remote.currentUser, isNull);
+    },
+  );
+
+  test(
+    'host returns a login error if its initial snapshot cannot be encoded',
+    () async {
+      fixture.remote.signOut();
+      fixture.host.supportStatusReader = () => {'invalid': Object()};
+      await expectLater(
+        fixture.login().timeout(const Duration(seconds: 5)),
+        throwsA(
+          isA<LanConnectionException>().having(
+            (error) => error.message,
+            'message',
+            contains('على الرئيسي'),
+          ),
+        ),
+      );
+      expect(fixture.remote.currentUser, isNull);
+      fixture.host.supportStatusReader = null;
+      await fixture.login();
+      expect(fixture.remote.currentUser!.name, 'cashier');
     },
   );
 

@@ -237,7 +237,11 @@ class LanTransport {
       }
       if (encoded != null) request.add(encoded);
       final response = await request.close().timeout(
-        const Duration(seconds: 20),
+        // A login includes the initial snapshot. Let the gateway finish its
+        // 30-second upstream wait and return its own error if the host stalls.
+        path == '/api/login'
+            ? const Duration(seconds: 35)
+            : const Duration(seconds: 20),
       );
       metrics['httpStatus'] = response.statusCode;
       trace.stage('response');
@@ -265,12 +269,14 @@ class LanTransport {
       }
       if (response.statusCode >= 500) {
         stage = 'http_status';
-        throw LanConnectionException(
-          path == '/api/command'
-              ? 'تعذر التأكد من نتيجة العملية على جهاز السنتر. راجع سجل الطالب قبل محاولة التسجيل أو الدفع من جديد.'
-              : 'تعذر الاتصال بخدمة السنتر على الجهاز الرئيسي.',
-          outcomeUnknown: path == '/api/command',
-        );
+        throw LanConnectionException(switch (path) {
+          '/api/command' =>
+            'تعذر التأكد من نتيجة العملية على جهاز السنتر. راجع سجل الطالب قبل محاولة التسجيل أو الدفع من جديد.',
+          '/api/login'
+              when response.statusCode == HttpStatus.internalServerError =>
+            'تعذّر إكمال طلب الدخول على الرئيسي. صدّر سجل مشكلة الربط من الجهاز الرئيسي.',
+          _ => 'تعذر الاتصال بخدمة السنتر على الجهاز الرئيسي.',
+        }, outcomeUnknown: path == '/api/command');
       }
       trace.stage('receive');
       trace.counts['bytes'] = bytes.length;
@@ -344,9 +350,15 @@ class LanTransport {
       rethrow;
     } on Object catch (error, stackTrace) {
       final connectionFailure = LanConnectionException(
-        path == '/api/command'
-            ? 'انقطع الاتصال؛ لم يمكن التأكد من نتيجة العملية. راجع سجل الطالب قبل محاولة التسجيل أو الدفع من جديد.'
-            : 'تعذر الاتصال بجهاز السنتر. تأكد أن الجهاز والشبكة يعملان.',
+        switch (path) {
+          '/api/command' =>
+            'انقطع الاتصال؛ لم يمكن التأكد من نتيجة العملية. راجع سجل الطالب قبل محاولة التسجيل أو الدفع من جديد.',
+          '/api/login' when error is TimeoutException && stage == 'response' =>
+            'انتهت مهلة انتظار رد الدخول من الرئيسي. تأكد أن تطبيق السنتر يعمل عليه ثم حاول مرة أخرى.',
+          '/api/login' when stage == 'receive' || stage == 'decode' =>
+            'تعذّرت قراءة رد الدخول من الرئيسي. حاول مرة أخرى، ولو اتكررت المشكلة صدّر سجل مشكلة الربط.',
+          _ => 'تعذر الاتصال بجهاز السنتر. تأكد أن الجهاز والشبكة يعملان.',
+        },
         outcomeUnknown: path == '/api/command',
         cause: error,
         stackTrace: stackTrace,

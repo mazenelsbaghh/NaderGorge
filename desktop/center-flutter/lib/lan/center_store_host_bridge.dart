@@ -288,8 +288,10 @@ class CenterStoreHostBridge {
       request.response.headers.contentType = ContentType.json;
       request.response.headers.set('Cache-Control', 'no-store');
       final trace = PerformanceTrace('lan.host_response', budgetMs: 100);
+      late String encoded;
+      var preparationFailed = false;
       try {
-        var encoded = _encodeResponse(result);
+        encoded = _encodeResponse(result);
         final staffSession =
             result['staffSession'] as String? ??
             request.headers.value('X-Massar-Session');
@@ -304,11 +306,16 @@ class CenterStoreHostBridge {
             SnapshotTransferIdentity(deviceId, staffSession),
           );
         }
-        trace.stage('encode');
-        request.response.write(encoded);
+      } catch (error, stack) {
+        preparationFailed = true;
+        reportProblem(error, stack, operation: 'lan.host_response');
+        request.response.statusCode = HttpStatus.internalServerError;
+        encoded = '{"error":"response_preparation_failed"}';
       } finally {
-        trace.finish();
+        trace.stage('encode');
+        trace.finish(failed: preparationFailed);
       }
+      request.response.write(encoded);
       await request.response.close();
     } catch (error, stack) {
       reportProblem(error, stack, operation: 'lan.host_response');

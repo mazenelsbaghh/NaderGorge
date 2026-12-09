@@ -32,7 +32,14 @@ import 'shared/problem_log_health.dart';
 import 'shared/problem_reporting.dart';
 import 'shared/theme.dart';
 
-void main() {
+void main(List<String> arguments) {
+  if (arguments.length == 1 && arguments.single == '--verify-windows-role') {
+    _verifyWindowsRole().then(
+      exit,
+      onError: (Object _, StackTrace _) => exit(1),
+    );
+    return;
+  }
   runZonedGuarded(
     () async {
       WidgetsFlutterBinding.ensureInitialized();
@@ -45,6 +52,29 @@ void main() {
       reportProblem(error, stackTrace, operation: 'flutter.zone');
     },
   );
+}
+
+// The Windows packager runs the compiled app against a fresh profile and
+// compares the observed store behavior with the role it intended to ship.
+Future<int> _verifyWindowsRole() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final directory = await Directory.systemTemp.createTemp('massar-role-');
+  try {
+    final store = await openInstalledCenter(
+      directory: directory.path,
+      clientOnly: const CenterBootstrap().clientOnly,
+    );
+    try {
+      final ownsDatabase = await File(store.databasePath).exists();
+      if (store.isClientWorkspace && !ownsDatabase) return 71;
+      if (!store.isClientWorkspace && ownsDatabase && store.hasStaff) return 72;
+      return 1;
+    } finally {
+      await store.close();
+    }
+  } finally {
+    await directory.delete(recursive: true);
+  }
 }
 
 Future<void> _initializeProblemLog() async {
@@ -647,12 +677,19 @@ class _CenterAppState extends State<CenterApp> {
                               ),
                               const SizedBox(width: 10),
                               Expanded(
-                                child: Text(
-                                  store.remoteConnected
-                                      ? 'متصل بالجهاز الرئيسي • نفس البيانات على الجهازين'
-                                      : 'الاتصال بالرئيسي متوقف • التسجيل متوقف حتى رجوع الاتصال',
-                                  style: const TextStyle(color: Colors.white),
-                                ),
+                                child: Text(switch ((
+                                  store.remoteConnected,
+                                  store.currentUser == null,
+                                )) {
+                                  (true, true) =>
+                                    'الجهاز الرئيسي متاح على الشبكة • سجّل دخول الموظف',
+                                  (false, true) =>
+                                    'تعذّر تأكيد الاتصال بالرئيسي • افتح الربط لاختبار الاتصال',
+                                  (true, false) =>
+                                    'متصل بالجهاز الرئيسي • نفس البيانات على الجهازين',
+                                  (false, false) =>
+                                    'الاتصال بالرئيسي متوقف • التسجيل متوقف حتى رجوع الاتصال',
+                                }, style: const TextStyle(color: Colors.white)),
                               ),
                               TextButton(
                                 onPressed: () => _openLan(context),

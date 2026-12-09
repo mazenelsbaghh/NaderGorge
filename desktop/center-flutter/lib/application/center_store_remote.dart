@@ -339,10 +339,22 @@ class _RemoteCenterStore extends CenterStore {
   Future<void> signIn(String name, String password) {
     final revision = _logoutRevision;
     return _foreground(() async {
-      final response = await transport.post('/api/login', {
-        'name': name,
-        'password': password,
-      });
+      late final Map<String, dynamic> response;
+      try {
+        response = await transport.post('/api/login', {
+          'name': name,
+          'password': password,
+        });
+      } on CenterException catch (error) {
+        if (_logoutRevision == revision &&
+            _connected &&
+            (error is LanConnectionException ||
+                error is LanAuthorizationException && error.requiresPairing)) {
+          _connected = false;
+          if (!_closed) notifyListeners();
+        }
+        rethrow;
+      }
       if (_logoutRevision != revision) return;
       final session = response['staffSession'] as String;
       _staffSession = session;

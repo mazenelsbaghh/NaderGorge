@@ -236,8 +236,21 @@ try {
     }
     $ExamRuntime = Build-ExamRuntime $ExamRoot $ReleaseDirectory $NativeVerification $AppVersion
     Copy-VisualCppRuntime $ReleaseDirectory
+    $RoleProbe = Start-Process -FilePath (Join-Path $ReleaseDirectory 'massar_center.exe') -WorkingDirectory $ReleaseDirectory -ArgumentList '--verify-windows-role' -PassThru
+    try {
+        if (-not $RoleProbe.WaitForExit(180000)) {
+            $RoleProbe.Kill()
+            throw 'Packaged app did not finish the isolated startup role check.'
+        }
+        $ExpectedRoleCode = if ($ClientOnly) { 71 } else { 72 }
+        if ($RoleProbe.ExitCode -ne $ExpectedRoleCode) {
+            throw "Packaged app startup did not open the expected $PackageMode workspace (code $($RoleProbe.ExitCode))."
+        }
+        Write-Output "Packaged Windows startup verified: $PackageMode"
+    } finally { $RoleProbe.Dispose() }
     $Manifest = [ordered]@{
         role = $PackageMode
+        verifiedStartupRole = $PackageMode
         appVersion = $AppVersion
         buildId = $BuildId
         aotSha256 = $AotSha256
