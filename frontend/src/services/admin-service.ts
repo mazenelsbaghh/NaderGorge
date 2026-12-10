@@ -990,6 +990,7 @@ export interface LessonCockpitDto {
   homework: LessonCockpitHomeworkDto[];
   commentsSummary: LessonCockpitCommentSummaryDto;
   homeworkComingSoonOn?: string | null;
+  subscriberCutoffUtc?: string | null;
 }
 
 export type PackageCodeProfileStatus = 'Draft' | 'Published' | 'Fallback';
@@ -1102,15 +1103,18 @@ export const adminService = {
   setContentArchiveState: async (
     targetType: ContentArchiveTargetType,
     id: string,
-    archiveMode: ContentArchiveMode
+    archiveMode: ContentArchiveMode,
+    options: { freezeExistingSubscribers?: boolean } = {}
   ) => {
     const res = await apiClient.put<ApiResponse<{
       targetType: ContentArchiveTargetType;
       targetId: string;
       archiveMode: ContentArchiveMode;
       archivedAt?: string | null;
-    }>>(`/admin/content/${targetType}/${id}/archive`, { archiveMode });
-    return res.data?.data;
+      subscriberCutoffUtc?: string | null;
+    }>>(`/admin/content/${targetType}/${id}/archive`, { archiveMode, ...options });
+    if (!res.data?.success || !res.data.data) throw new Error(res.data?.message || 'تعذر تحديث حالة الأرشفة');
+    return res.data.data;
   },
   sendWhatsAppTestMessage: async (payload: WhatsAppTestMessagePayload) => {
     const res = await apiClient.post<WhatsAppTestMessageResult>(

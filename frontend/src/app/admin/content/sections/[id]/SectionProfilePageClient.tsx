@@ -113,6 +113,7 @@ export default function SectionProfilePageClient(props: { params: { id: string }
     href: `/admin/content/lessons/${l.id}`,
     archiveMode: l.archiveMode,
     archivedAt: l.archivedAt,
+    subscriberCutoffUtc: l.subscriberCutoffUtc,
     archiveTargetType: 'Lesson',
   }));
   // Build overview stats from API response

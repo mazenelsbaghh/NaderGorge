@@ -428,7 +428,7 @@ public class AdminController : ControllerBase
         CancellationToken cancellationToken)
     {
         var result = await _mediator.Send(
-            new SetContentArchiveStateCommand(targetType, id, request.ArchiveMode, GetUserId()),
+            new SetContentArchiveStateCommand(targetType, id, request.ArchiveMode, GetUserId(), request.FreezeExistingSubscribers),
             cancellationToken);
         return result.Success ? Ok(result) : BadRequest(result);
     }
@@ -1665,7 +1665,7 @@ public record UpdatePackageDto(
     AiOutputLanguage? AiOutputLanguage = null,
     bool? AllowFullPackagePurchase = null,
     bool? ShowWhenUnavailable = null);
-public record SetContentArchiveStateRequest(ContentArchiveMode ArchiveMode);
+public record SetContentArchiveStateRequest(ContentArchiveMode ArchiveMode, bool FreezeExistingSubscribers = false);
 public record UpsertPackageCodeProfileRequest(
     PackageCodePageProfileStatus Status,
     string? HeroEyebrow,

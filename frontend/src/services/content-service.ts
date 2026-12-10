@@ -149,6 +149,7 @@ export interface PackageDirectLessonDto {
   hasAccess?: boolean;
   archiveMode?: ContentArchiveMode;
   archivedAt?: string | null;
+  subscriberCutoffUtc?: string | null;
 }
 
 export interface LessonSummaryDto {
@@ -166,6 +167,7 @@ export interface LessonSummaryDto {
   videos?: LessonVideoSummaryDto[];
   archiveMode?: ContentArchiveMode;
   archivedAt?: string | null;
+  subscriberCutoffUtc?: string | null;
 }
 
 export interface LessonVideoSummaryDto {

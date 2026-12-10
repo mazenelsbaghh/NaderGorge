@@ -186,6 +186,13 @@ public class GetPackagesQueryHandler : IRequestHandler<GetPackagesQuery, ApiResp
             })
             .ToListAsync(ct);
 
+        var cutoffs = await new LessonSubscriberCutoffPolicy(_db).ReadAsync(directLessons.Select(lesson => lesson.Id), ct);
+        if (!hasGlobalAccess)
+        {
+            var visibleDirectIds = await new ContentArchiveAccessService(_db)
+                .GetViewableLessonIdsAsync(request.UserId, directLessons.Select(lesson => lesson.Id).ToArray(), ct);
+            directLessons = directLessons.Where(lesson => visibleDirectIds.Contains(lesson.Id)).ToList();
+        }
         var links = await LessonYouTubeLinks.ResolveAsync(_db, directLessons.Select(lesson => lesson.Summary), ct);
         var dtos = new List<PackageDto>();
         foreach (var pk in packages)
@@ -261,7 +268,8 @@ public class GetPackagesQueryHandler : IRequestHandler<GetPackagesQuery, ApiResp
                 .Where(row => hasGlobalAccess || row.Lesson.ArchiveMode != ContentArchiveMode.HiddenFromEveryone)
                 .Select(row => new PackageDirectLessonDto(
                     row.Lesson.Id, row.Lesson.Title, links.Rewrite(row.Lesson.Summary, row.Lesson.Id), row.Lesson.Order, row.Lesson.Price,
-                    row.HasAccess, row.Lesson.ArchiveMode, row.Lesson.ArchivedAt))
+                    row.HasAccess, row.Lesson.ArchiveMode, row.Lesson.ArchivedAt,
+                    hasGlobalAccess && cutoffs.TryGetValue(row.Lesson.Id, out var cutoff) ? cutoff : null))
                 .ToList();
 
             var hasRootContentAccess = pk.ContentMode switch

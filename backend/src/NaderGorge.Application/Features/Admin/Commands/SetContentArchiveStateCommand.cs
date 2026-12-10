@@ -1,3 +1,4 @@
+using System.Data;
 using System.Text.Json;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -13,13 +14,15 @@ public sealed record SetContentArchiveStateCommand(
     ContentArchiveTargetType TargetType,
     Guid TargetId,
     ContentArchiveMode ArchiveMode,
-    Guid CurrentUserId) : IRequest<ApiResponse<ContentArchiveStateDto>>;
+    Guid CurrentUserId,
+    bool FreezeExistingSubscribers = false) : IRequest<ApiResponse<ContentArchiveStateDto>>;
 
 public sealed record ContentArchiveStateDto(
     ContentArchiveTargetType TargetType,
     Guid TargetId,
     ContentArchiveMode ArchiveMode,
-    DateTime? ArchivedAt);
+    DateTime? ArchivedAt,
+    DateTime? SubscriberCutoffUtc = null);
 
 public sealed class SetContentArchiveStateCommandHandler(
     IAppDbContext db,
@@ -33,6 +36,11 @@ public sealed class SetContentArchiveStateCommandHandler(
         if (!Enum.IsDefined(request.TargetType) || !Enum.IsDefined(request.ArchiveMode))
             return ApiResponse<ContentArchiveStateDto>.Fail("حالة الأرشفة غير صالحة.");
 
+        if (request.FreezeExistingSubscribers &&
+            (request.TargetType != ContentArchiveTargetType.Lesson || request.ArchiveMode != ContentArchiveMode.ActiveSubscribersOnly))
+            return ApiResponse<ContentArchiveStateDto>.Fail("قصر الحصة على المشتركين السابقين متاح للحصص المؤرشفة للمشتركين فقط.");
+
+        await using var transaction = await db.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
         var target = await FindAuthorizedTargetAsync(request, cancellationToken);
         if (target is null)
             return ApiResponse<ContentArchiveStateDto>.Fail("المحتوى غير موجود أو لا تملك صلاحية إدارته.");
@@ -42,6 +50,7 @@ public sealed class SetContentArchiveStateCommandHandler(
         target.ArchiveMode = request.ArchiveMode;
         target.ArchivedAt = archivedAt;
         target.ArchivedByUserId = archivedAt.HasValue ? request.CurrentUserId : null;
+        var (previousCutoff, subscriberCutoff) = await UpdateLessonCutoffAsync(request, archivedAt, cancellationToken);
 
         db.AuditLogs.Add(new AuditLog
         {
@@ -49,8 +58,8 @@ public sealed class SetContentArchiveStateCommandHandler(
             EntityType = request.TargetType.ToString(),
             EntityId = request.TargetId,
             PerformedByUserId = request.CurrentUserId,
-            OldValues = JsonSerializer.Serialize(new { ArchiveMode = previousMode.ToString() }),
-            NewValues = JsonSerializer.Serialize(new { ArchiveMode = request.ArchiveMode.ToString() }),
+            OldValues = JsonSerializer.Serialize(new { ArchiveMode = previousMode.ToString(), SubscriberCutoffUtc = previousCutoff }),
+            NewValues = JsonSerializer.Serialize(new { ArchiveMode = request.ArchiveMode.ToString(), SubscriberCutoffUtc = subscriberCutoff }),
             CreatedAt = DateTime.UtcNow
         });
         db.OutboxEvents.Add(new OutboxEvent
@@ -66,11 +75,31 @@ public sealed class SetContentArchiveStateCommandHandler(
         });
 
         await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
         return ApiResponse<ContentArchiveStateDto>.Ok(new(
             request.TargetType,
             request.TargetId,
             request.ArchiveMode,
-            archivedAt));
+            archivedAt,
+            subscriberCutoff));
+    }
+
+    private async Task<(DateTime? Previous, DateTime? Current)> UpdateLessonCutoffAsync(
+        SetContentArchiveStateCommand request, DateTime? archivedAt, CancellationToken ct)
+    {
+        if (request.TargetType != ContentArchiveTargetType.Lesson) return (null, null);
+        var key = LessonSubscriberCutoffPolicy.SettingKey(request.TargetId);
+        var setting = await db.PlatformSettings.FirstOrDefaultAsync(setting => setting.Key == key, ct);
+        DateTime? previous = setting is null ? null : LessonSubscriberCutoffPolicy.Parse(setting.Value);
+        if (!request.FreezeExistingSubscribers)
+        {
+            if (setting is not null) db.PlatformSettings.Remove(setting);
+            return (previous, null);
+        }
+        // Repeating the same action must not admit subscribers who joined after the first cutoff.
+        var cutoff = previous ?? archivedAt!.Value;
+        if (setting is null) db.PlatformSettings.Add(new PlatformSetting { Key = key, Value = cutoff.ToString("O") });
+        return (previous, cutoff);
     }
 
     private async Task<IArchivableContent?> FindAuthorizedTargetAsync(

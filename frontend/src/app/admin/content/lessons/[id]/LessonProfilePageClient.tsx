@@ -122,7 +122,7 @@ export default function LessonProfilePageClient(props: { params: { id: string } 
       subtitle={lesson.summary || 'إدارة محتويات وإعدادات الحصة'}
       action={
         <div className="flex flex-wrap items-center gap-2">
-          <ContentArchiveControl targetType="Lesson" targetId={lesson.lessonId} title={lesson.title} archiveMode={lesson.archiveMode} onChanged={loadData} />
+          <ContentArchiveControl targetType="Lesson" targetId={lesson.lessonId} title={lesson.title} archiveMode={lesson.archiveMode} subscriberCutoffUtc={lesson.subscriberCutoffUtc} onChanged={loadData} />
           <button
             onClick={() => router.back()}
             className="inline-flex min-h-11 w-fit items-center gap-2 rounded-full bg-[var(--admin-card-strong)] px-6 py-3 text-sm font-bold text-[var(--admin-text)] shadow-sm border border-[var(--admin-border)] transition hover:bg-[var(--admin-hover)]"

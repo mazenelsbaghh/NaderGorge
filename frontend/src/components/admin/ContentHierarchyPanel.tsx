@@ -45,6 +45,7 @@ export interface HierarchyItem {
   /** URL to navigate when clicking the item row */
   href?: string;
   archiveMode?: ContentArchiveMode;
+  subscriberCutoffUtc?: string | null;
   archivedAt?: string | null;
   archiveTargetType?: ContentArchiveTargetType;
 }
@@ -521,6 +522,7 @@ export function ContentHierarchyPanel({
                   targetId={item.id}
                   title={item.title}
                   archiveMode={item.archiveMode}
+                  subscriberCutoffUtc={item.subscriberCutoffUtc}
                   onChanged={onArchiveChanged}
                   compact
                 />

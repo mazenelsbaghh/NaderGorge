@@ -34,7 +34,8 @@ public record LessonCockpitDto(
     List<LessonCockpitResourceDto> Resources,
     List<LessonCockpitHomeworkDto> Homework,
     LessonCockpitCommentSummaryDto CommentsSummary,
-    DateOnly? HomeworkComingSoonOn
+    DateOnly? HomeworkComingSoonOn,
+    DateTime? SubscriberCutoffUtc = null
 );
 
 public record GetLessonCockpitQuery(Guid LessonId, Guid? CurrentUserId = null) : IRequest<ApiResponse<LessonCockpitDto>>;
@@ -107,6 +108,7 @@ public class GetLessonCockpitQueryHandler : IRequestHandler<GetLessonCockpitQuer
                 .FirstOrDefaultAsync(ct)
             : null;
 
+        var cutoffs = await new LessonSubscriberCutoffPolicy(_db).ReadAsync([lesson.Id], ct);
         var dto = new LessonCockpitDto(
             lesson.Id,
             lesson.InternalCode,
@@ -200,7 +202,8 @@ public class GetLessonCockpitQueryHandler : IRequestHandler<GetLessonCockpitQuer
             lesson.Resources.Select(r => new LessonCockpitResourceDto(r.Id, r.Title, r.FileUrl, r.ResourceType, r.ArchiveMode, r.ArchivedAt)).ToList(),
             homeworks,
             commentsSummary,
-            lesson.HomeworkComingSoonOn
+            lesson.HomeworkComingSoonOn,
+            cutoffs.TryGetValue(lesson.Id, out var cutoff) ? cutoff : null
         );
 
         return ApiResponse<LessonCockpitDto>.Ok(dto);

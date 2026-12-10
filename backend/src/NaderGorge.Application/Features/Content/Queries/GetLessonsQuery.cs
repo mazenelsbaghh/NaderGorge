@@ -26,7 +26,8 @@ public record LessonSummaryDto(
     Guid? BlockingHomeworkLessonId = null,
     List<LessonVideoSummaryDto>? Videos = null,
     ContentArchiveMode ArchiveMode = ContentArchiveMode.None,
-    DateTime? ArchivedAt = null
+    DateTime? ArchivedAt = null,
+    DateTime? SubscriberCutoffUtc = null
 );
 
 public record LessonVideoSummaryDto(
@@ -130,6 +131,9 @@ public class GetLessonsQueryHandler : IRequestHandler<GetLessonsQuery, ApiRespon
                 await _access.GetAccessibleLessonIdsAsync(request.UserId, relatedLessonIds, ct), ct);
         var listedLessons = lessons.Where(lesson => !hiddenLessonIds.Contains(lesson.Id)).ToList();
         var links = await LessonYouTubeLinks.ResolveAsync(_db, listedLessons.Select(lesson => lesson.Summary), ct);
+        var cutoffs = isPrivileged
+            ? await new LessonSubscriberCutoffPolicy(_db).ReadAsync(listedLessons.Select(lesson => lesson.Id), ct)
+            : new Dictionary<Guid, DateTime>();
         var dtos = new List<LessonSummaryDto>();
         var requiresPreviousAssessment = await LessonProgressionPolicy.RequiresPreviousAssessmentAsync(_db, section.Id, ct);
         foreach (var lesson in listedLessons)
@@ -183,7 +187,8 @@ public class GetLessonsQueryHandler : IRequestHandler<GetLessonsQuery, ApiRespon
                 blockingState.BlockingHomeworkLessonId,
                 videoSummaries,
                 lesson.ArchiveMode,
-                lesson.ArchivedAt
+                lesson.ArchivedAt,
+                cutoffs.TryGetValue(lesson.Id, out var cutoff) ? cutoff : null
             ));
         }
 

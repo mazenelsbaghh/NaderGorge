@@ -8,6 +8,8 @@ namespace NaderGorge.Application.Services;
 
 public sealed class ContentArchiveAccessService(IAppDbContext db) : IContentArchiveAccessService
 {
+    private readonly LessonSubscriberCutoffPolicy _subscriberCutoffs = new(db);
+
     public async Task<bool> CanViewAsync(
         Guid userId,
         ContentArchiveTargetType targetType,
@@ -57,7 +59,9 @@ public sealed class ContentArchiveAccessService(IAppDbContext db) : IContentArch
                 video.Lesson.ContentSection.Term.ArchiveMode,
                 video.Lesson.ContentSection.ArchiveMode,
                 video.Lesson.ArchiveMode,
-                video.ArchiveMode))
+                video.ArchiveMode,
+                db.PlatformSettings.Where(setting => setting.Key == "LessonSubscriberCutoff:" + video.LessonId.ToString().ToLower())
+                    .Select(setting => setting.Value).FirstOrDefault()))
             .ToListAsync(cancellationToken);
 
         var viewableVideoIds = paths
@@ -83,7 +87,9 @@ public sealed class ContentArchiveAccessService(IAppDbContext db) : IContentArch
             .ToListAsync(cancellationToken);
         foreach (var path in subscriberOnlyPaths)
         {
-            if (grants.Any(grant => GrantsVideoAccess(grant, path)))
+            DateTime? cutoff = path.SubscriberCutoff is null ? null : LessonSubscriberCutoffPolicy.Parse(path.SubscriberCutoff);
+            if (grants.Any(grant => GrantsVideoAccess(grant, path)
+                && (cutoff is null || grant.GrantedAt <= cutoff)))
                 viewableVideoIds.Add(path.VideoId);
         }
 
@@ -112,7 +118,9 @@ public sealed class ContentArchiveAccessService(IAppDbContext db) : IContentArch
                 lesson.ContentSection.Term.Package.ArchiveMode,
                 lesson.ContentSection.Term.ArchiveMode,
                 lesson.ContentSection.ArchiveMode,
-                lesson.ArchiveMode))
+                lesson.ArchiveMode,
+                db.PlatformSettings.Where(setting => setting.Key == "LessonSubscriberCutoff:" + lesson.Id.ToString().ToLower())
+                    .Select(setting => setting.Value).FirstOrDefault()))
             .ToListAsync(cancellationToken);
 
         var viewableLessonIds = paths
@@ -138,7 +146,9 @@ public sealed class ContentArchiveAccessService(IAppDbContext db) : IContentArch
             .ToListAsync(cancellationToken);
         foreach (var path in subscriberOnlyPaths)
         {
-            if (grants.Any(grant => GrantsLessonAccess(grant, path)))
+            DateTime? cutoff = path.SubscriberCutoff is null ? null : LessonSubscriberCutoffPolicy.Parse(path.SubscriberCutoff);
+            if (grants.Any(grant => GrantsLessonAccess(grant, path)
+                && (cutoff is null || grant.GrantedAt <= cutoff)))
                 viewableLessonIds.Add(path.LessonId);
         }
 
@@ -173,8 +183,15 @@ public sealed class ContentArchiveAccessService(IAppDbContext db) : IContentArch
                 (grant.MaxUses == null || grant.UsesConsumed < grant.MaxUses))
             .Include(grant => grant.PublicExamProduct)
             .ToListAsync(cancellationToken);
+        var cutoffs = await _subscriberCutoffs.ReadAsync(subscriberPaths
+            .Where(pair => pair.Value.LessonId.HasValue).Select(pair => pair.Value.LessonId!.Value), cancellationToken);
         foreach (var pair in subscriberPaths)
-            if (grants.Any(GrantsPathAccess(pair.Value).Compile(preferInterpretation: true))) viewableIds.Add(pair.Key);
+        {
+            var grantsAccess = GrantsPathAccess(pair.Value).Compile(preferInterpretation: true);
+            if (grants.Any(grant => grantsAccess(grant)
+                && LessonSubscriberCutoffPolicy.Allows(grant.GrantedAt, pair.Value.LessonId, cutoffs)))
+                viewableIds.Add(pair.Key);
+        }
         return viewableIds;
     }
 
@@ -354,11 +371,14 @@ public sealed class ContentArchiveAccessService(IAppDbContext db) : IContentArch
     private async Task<bool> HasActiveGrantAsync(Guid userId, ArchivePath path, CancellationToken ct)
     {
         var now = DateTime.UtcNow;
-        return await db.StudentAccessGrants.Where(grant =>
+        var cutoffs = await _subscriberCutoffs.ReadAsync(path.LessonId is Guid lessonId ? [lessonId] : [], ct);
+        var grants = db.StudentAccessGrants.Where(grant =>
             grant.UserId == userId && grant.IsActive &&
             (grant.ExpiresAt == null || grant.ExpiresAt > now) &&
-            (grant.MaxUses == null || grant.UsesConsumed < grant.MaxUses))
-            .AnyAsync(GrantsPathAccess(path), ct);
+            (grant.MaxUses == null || grant.UsesConsumed < grant.MaxUses));
+        if (path.LessonId is Guid id && cutoffs.TryGetValue(id, out var cutoff))
+            grants = grants.Where(grant => grant.GrantedAt <= cutoff);
+        return await grants.AnyAsync(GrantsPathAccess(path), ct);
     }
 
     private static bool GrantsVideoAccess(
@@ -405,7 +425,8 @@ public sealed class ContentArchiveAccessService(IAppDbContext db) : IContentArch
         ContentArchiveMode TermMode,
         ContentArchiveMode SectionMode,
         ContentArchiveMode LessonMode,
-        ContentArchiveMode VideoMode)
+        ContentArchiveMode VideoMode,
+        string? SubscriberCutoff)
     {
         public IReadOnlyList<ContentArchiveMode> Modes =>
             [PackageMode, TermMode, SectionMode, LessonMode, VideoMode];
@@ -419,7 +440,8 @@ public sealed class ContentArchiveAccessService(IAppDbContext db) : IContentArch
         ContentArchiveMode PackageMode,
         ContentArchiveMode TermMode,
         ContentArchiveMode SectionMode,
-        ContentArchiveMode LessonMode)
+        ContentArchiveMode LessonMode,
+        string? SubscriberCutoff)
     {
         public IReadOnlyList<ContentArchiveMode> Modes =>
             [PackageMode, TermMode, SectionMode, LessonMode];

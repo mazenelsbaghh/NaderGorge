@@ -53,6 +53,7 @@ export function PackageDirectContentPanel({
     href: `${basePath}/lessons/${lesson.id}`,
     archiveMode: lesson.archiveMode,
     archivedAt: lesson.archivedAt,
+    subscriberCutoffUtc: lesson.subscriberCutoffUtc,
     archiveTargetType: 'Lesson',
   }));
 

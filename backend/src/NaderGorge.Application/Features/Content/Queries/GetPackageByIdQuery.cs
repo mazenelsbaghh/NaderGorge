@@ -32,7 +32,7 @@ public record PackageDetailDto(
     bool ShowWhenUnavailable = false);
 public record TermDto(Guid Id, string Title, int Order, decimal Price, string? ImageUrl, bool IsPurchased = false, ContentArchiveMode ArchiveMode = ContentArchiveMode.None, DateTime? ArchivedAt = null);
 public record PackageDirectSectionDto(Guid Id, string Title, int Order, decimal Price, string? ImageUrl, bool IsPurchased = false, ContentArchiveMode ArchiveMode = ContentArchiveMode.None, DateTime? ArchivedAt = null);
-public record PackageDirectLessonDto(Guid Id, string Title, string Summary, int Order, decimal Price, bool HasAccess = false, ContentArchiveMode ArchiveMode = ContentArchiveMode.None, DateTime? ArchivedAt = null);
+public record PackageDirectLessonDto(Guid Id, string Title, string Summary, int Order, decimal Price, bool HasAccess = false, ContentArchiveMode ArchiveMode = ContentArchiveMode.None, DateTime? ArchivedAt = null, DateTime? SubscriberCutoffUtc = null);
 
 public class GetPackageByIdQueryHandler : IRequestHandler<GetPackageByIdQuery, ApiResponse<PackageDetailDto>>
 {
@@ -113,11 +113,16 @@ public class GetPackageByIdQueryHandler : IRequestHandler<GetPackageByIdQuery, A
             : await _db.Lessons
                 .Where(lesson => lesson.ContentSectionId == rootSection.Id)
                 .OrderBy(lesson => lesson.Order)
-                .Select(lesson => new PackageDirectLessonDto(lesson.Id, lesson.Title, lesson.Summary, lesson.Order, lesson.Price, false, lesson.ArchiveMode, lesson.ArchivedAt))
+                .Select(lesson => new PackageDirectLessonDto(lesson.Id, lesson.Title, lesson.Summary, lesson.Order, lesson.Price, false, lesson.ArchiveMode, lesson.ArchivedAt, null))
                 .ToListAsync(ct);
 
         var links = await LessonYouTubeLinks.ResolveAsync(_db, directLessons.Select(lesson => lesson.Summary), ct);
-        directLessons = directLessons.Select(lesson => lesson with { Summary = links.Rewrite(lesson.Summary, lesson.Id) }).ToList();
+        var cutoffs = await new LessonSubscriberCutoffPolicy(_db).ReadAsync(directLessons.Select(lesson => lesson.Id), ct);
+        directLessons = directLessons.Select(lesson => lesson with
+        {
+            Summary = links.Rewrite(lesson.Summary, lesson.Id),
+            SubscriberCutoffUtc = cutoffs.TryGetValue(lesson.Id, out var cutoff) ? cutoff : null
+        }).ToList();
 
         var dtos = visibleTerms
             .Select(t => new TermDto(t.Id, t.Title, t.Order, t.Price, t.ImageUrl, false, t.ArchiveMode, t.ArchivedAt))

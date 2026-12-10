@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { Archive, EyeOff, RotateCcw, UsersRound } from 'lucide-react';
+import { Archive, CalendarClock, EyeOff, RotateCcw, UsersRound } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { AdminModal } from './AdminModal';
 import {
@@ -15,12 +15,13 @@ type Props = {
   targetId: string;
   title: string;
   archiveMode?: ContentArchiveMode;
+  subscriberCutoffUtc?: string | null;
   onChanged?: () => void | Promise<void>;
   compact?: boolean;
 };
 
 const modeLabels: Record<Exclude<ContentArchiveMode, 'None'>, string> = {
-  ActiveSubscribersOnly: 'للمشتركين الحاليين فقط',
+  ActiveSubscribersOnly: 'لأصحاب أي اشتراك نشط',
   HiddenFromEveryone: 'مخفي عن الجميع',
 };
 
@@ -29,6 +30,7 @@ export function ContentArchiveControl({
   targetId,
   title,
   archiveMode = 'None',
+  subscriberCutoffUtc,
   onChanged,
   compact = false,
 }: Props) {
@@ -36,10 +38,14 @@ export function ContentArchiveControl({
   const [savingMode, setSavingMode] = useState<ContentArchiveMode | null>(null);
   const archived = archiveMode !== 'None';
 
-  async function update(nextMode: ContentArchiveMode) {
+  const modeLabel = subscriberCutoffUtc && archiveMode === 'ActiveSubscribersOnly'
+    ? 'للمشتركين السابقين فقط'
+    : archived ? modeLabels[archiveMode] : '';
+
+  async function update(nextMode: ContentArchiveMode, options: { freezeExistingSubscribers?: boolean } = {}) {
     try {
       setSavingMode(nextMode);
-      await adminService.setContentArchiveState(targetType, targetId, nextMode);
+      await adminService.setContentArchiveState(targetType, targetId, nextMode, options);
       toast.success(nextMode === 'None' ? 'تمت إعادة المحتوى إلى المحتوى الحالي.' : 'تمت أرشفة المحتوى.');
       setOpen(false);
       await onChanged?.();
@@ -67,10 +73,10 @@ export function ContentArchiveControl({
             : 'border-[var(--admin-border)] bg-[var(--admin-card)] text-[var(--admin-muted)] hover:border-[var(--admin-primary)] hover:text-[var(--admin-primary)]'
         }`}
         aria-label={archived ? `إعادة ${title} إلى المحتوى الحالي` : `أرشفة ${title}`}
-        title={archived ? modeLabels[archiveMode] : 'أرشفة المحتوى'}
+        title={archived ? modeLabel : 'أرشفة المحتوى'}
       >
         {archived ? <RotateCcw className="h-4 w-4" /> : <Archive className="h-4 w-4" />}
-        {archived ? modeLabels[archiveMode] : !compact ? 'أرشفة' : null}
+        {archived ? modeLabel : !compact ? 'أرشفة' : null}
       </button>
 
       <AdminModal
@@ -80,7 +86,7 @@ export function ContentArchiveControl({
         subtitle="اختر من يمكنه الوصول إلى المحتوى بعد نقله إلى المؤرشف."
         maxWidth="max-w-lg"
       >
-        <div className="space-y-3" dir="rtl">
+        <div className="space-y-3" dir="rtl" onClick={(event) => event.preventDefault()}>
           <button
             type="button"
             disabled={savingMode !== null}
@@ -89,12 +95,29 @@ export function ContentArchiveControl({
           >
             <UsersRound className="mt-0.5 h-5 w-5 shrink-0 text-[var(--admin-primary)]" />
             <span>
-              <span className="block font-black text-[var(--admin-text)]">للمشتركين الحاليين فقط</span>
+              <span className="block font-black text-[var(--admin-text)]">لأصحاب أي اشتراك نشط</span>
               <span className="mt-1 block text-sm leading-6 text-[var(--admin-muted)]">
-                يختفي من البيع ومن غير المشتركين، ويظل ظاهرًا للطلاب أصحاب الاشتراك النشط فقط.
+                يختفي من البيع ومن غير المشتركين، ويظهر لأصحاب الاشتراك النشط، بما فيهم من يشترك لاحقًا.
               </span>
             </span>
           </button>
+
+          {targetType === 'Lesson' && (
+            <button
+              type="button"
+              disabled={savingMode !== null}
+              onClick={() => void update('ActiveSubscribersOnly', { freezeExistingSubscribers: true })}
+              className="flex min-h-24 w-full items-start gap-3 rounded-2xl border border-[var(--admin-border)] bg-[var(--admin-card-strong)] p-4 text-right transition hover:border-[var(--admin-primary)] disabled:opacity-60"
+            >
+              <CalendarClock className="mt-0.5 h-5 w-5 shrink-0 text-[var(--admin-primary)]" />
+              <span>
+                <span className="block font-black text-[var(--admin-text)]">للمشتركين لحد دلوقتي فقط</span>
+                <span className="mt-1 block text-sm leading-6 text-[var(--admin-muted)]">
+                  تظل الحصة ومحتوياتها متاحة لأصحاب الاشتراك النشط من قبل تفعيل الخيار. من يشترك بعده لن يراها. يمكنك إلغاء الأرشفة لفتحها للجميع.
+                </span>
+              </span>
+            </button>
+          )}
 
           <button
             type="button"
