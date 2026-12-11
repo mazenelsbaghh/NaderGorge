@@ -21,6 +21,40 @@ namespace NaderGorge.Application.Tests;
 public class ContentIdentityAndVideoTypesTests
 {
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Shorts_links_are_stored_as_video_ids_on_create_and_edit(bool useHls)
+    {
+        // Incident20261211: Shorts URLs were saved verbatim and failed in the student-preview player.
+        await using var db = TestAppDbContextFactory.Create();
+        var type = new VideoType { Name = "شرح", NormalizedName = "شرح", IsActive = true };
+        var lesson = new Lesson { Title = "Lesson", Summary = "Summary" };
+        db.AddRange(type, lesson);
+        await db.SaveChangesAsync();
+        var auth = new TeacherAuthorizationService(db);
+        var bunny = new RecordingBunnyClient(740733);
+        var libraries = new StaticBunnyLibraryAccessService(new BunnyStreamLibraryAccess(Guid.NewGuid(), "Default", bunny.LibraryId, "api-key", true));
+        var clients = new RecordingBunnyClientFactory(bunny);
+        IVideoProvider[] providers = [new NaderGorge.Infrastructure.Providers.YouTubeVideoProvider()];
+        var create = new CreateVideoCommandHandler(db, providers, auth, libraries, clients);
+
+        var created = await create.Handle(new CreateVideoCommand("Short", "youtube", "https://youtube.com/shorts/_N3niZUP_gs?feature=share",
+            1, 3, lesson.Id, type.Id, YouTubeQualityEnabled: true, YouTubeHlsEnabled: useHls), default);
+
+        Assert.True(created.Success, created.Message);
+        var video = await db.LessonVideos.SingleAsync();
+        Assert.Equal("_N3niZUP_gs", video.ProviderVideoId);
+        var edit = new UpdateVideoCommandHandler(db, providers, auth, libraries, clients);
+        var updated = await edit.Handle(new UpdateVideoCommand(video.Id, "Short", "youtube", "https://www.youtube.com/shorts/IdxH0KDR6Sg",
+            1, 3, type.Id), default);
+
+        Assert.True(updated.Success, updated.Message);
+        Assert.Equal("IdxH0KDR6Sg", video.ProviderVideoId);
+        Assert.Equal(useHls, video.YouTubeHlsEnabled);
+        Assert.Equal(!useHls, video.YouTubeQualityEnabled);
+    }
+
+    [Theory]
     [InlineData("https://stream.vcdn.me/11111111-1111-4111-8111-111111111111/master.m3u8", true)]
     [InlineData("<iframe src=\"https://embed.vcdn.me/11111111-1111-4111-8111-111111111111\"></iframe>", true)]
     [InlineData("https://embed.vcdn.me.evil.test/11111111-1111-4111-8111-111111111111", false)]

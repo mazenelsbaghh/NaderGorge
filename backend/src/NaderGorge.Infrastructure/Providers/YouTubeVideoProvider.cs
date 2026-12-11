@@ -12,7 +12,7 @@ public class YouTubeVideoProvider : IVideoProvider
         if (string.IsNullOrWhiteSpace(url))
             return string.Empty;
 
-        var regex = new Regex(@"(?:youtube\.com\/(?:[^\/]+\/.+\/|(?:v|e(?:mbed)?)\/|.*[?&]v=)|youtu\.be\/)([^""&?\/\s]{11})", RegexOptions.IgnoreCase);
+        var regex = new Regex(@"(?:youtube\.com\/(?:[^\/]+\/.+\/|(?:v|e(?:mbed)?|shorts)\/|.*[?&]v=)|youtu\.be\/)([^""&?\/\s]{11})", RegexOptions.IgnoreCase);
         var match = regex.Match(url);
 
         return match.Success ? match.Groups[1].Value : url; // fallback mapping if what's passed is already an ID
