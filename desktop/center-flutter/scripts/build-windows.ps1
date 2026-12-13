@@ -272,11 +272,12 @@ try {
             Copy-Item -LiteralPath (Join-Path $PSScriptRoot $Helper) -Destination $Target
         }
     }
-    $CableHelper = Join-Path $ReleaseDirectory 'repair-client-cable.ps1'
-    if ($ClientOnly) {
-        Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'repair-client-cable.ps1') -Destination $CableHelper
-    } elseif (Test-Path -LiteralPath $CableHelper) {
-        Remove-Item -LiteralPath $CableHelper
+    $CableRole = if ($ClientOnly) { 'client' } else { 'host' }
+    foreach ($RoleName in @('client', 'host')) {
+        $CableHelper = Join-Path $ReleaseDirectory "repair-$RoleName-cable.ps1"
+        if ($RoleName -eq $CableRole) {
+            Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'repair-client-cable.ps1') -Destination $CableHelper -Force
+        } elseif (Test-Path -LiteralPath $CableHelper) { Remove-Item -LiteralPath $CableHelper -Force }
     }
     Assert-RunnerIdentity
     Assert-NoRuntimeData $ReleaseDirectory

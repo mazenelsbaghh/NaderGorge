@@ -110,6 +110,10 @@ class CenterStoreHostBridge {
           deviceId.length > 128) {
         status = HttpStatus.forbidden;
         result = {'message': 'هذا الجهاز غير مصرح له بالاتصال.'};
+      } else if (request.uri.path == '/api/device-health' &&
+          request.method == 'GET') {
+        // The gateway checked the device bearer. No staff session or store data.
+        result = {'paired': true};
       } else if (request.uri.path == '/api/login' && request.method == 'POST') {
         final now = DateTime.now();
         final attempts = _loginAttempts.putIfAbsent(deviceId, () => []);

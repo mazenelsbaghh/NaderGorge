@@ -14,7 +14,7 @@ try {
   $pathBase64 = [Console]::In.ReadToEnd()
   $scriptPath = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($pathBase64))
   if (-not (Test-Path -LiteralPath $scriptPath -PathType Leaf)) { exit 10 }
-  $command = '$env:PSModulePath = [IO.Path]::Combine($PSHOME, ''Modules''); $ErrorActionPreference = ''Stop''; try { & ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String(''' + $pathBase64 + '''))); if ($null -eq $LASTEXITCODE) { exit 21 }; exit $LASTEXITCODE } catch { exit 21 }'
+  $command = '$env:PSModulePath = [IO.Path]::Combine($PSHOME, ''Modules''); $ErrorActionPreference = ''Stop''; try { $helper = ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String(''' + $pathBase64 + '''))); & $helper; if ($null -eq $LASTEXITCODE) { exit 21 }; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; & $helper -CheckOnly; exit $LASTEXITCODE } catch { exit 21 }'
   $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
   $start = [Diagnostics.ProcessStartInfo]::new()
   $start.FileName = [IO.Path]::Combine($PSHOME, 'powershell.exe')
@@ -34,27 +34,41 @@ try {
 
   static Future<void> repair({String? applicationDirectory}) async {
     final repairScript = await _repairScript(applicationDirectory);
-    await _apply(repairScript);
+    if (await _check(repairScript) != 0) await _apply(repairScript);
   }
 
-  static Future<void> _apply(File repairScript) async {
-    final child = await _startLauncher();
+  static Future<void> addHostCableAddress() async {
+    final script = await _repairScript(null, name: 'repair-host-cable.ps1');
+    if (await _check(script) != 35) throw failure(32);
+    await _apply(script, addCableAddress: true);
+  }
+
+  static Future<void> _apply(
+    File repairScript, {
+    bool addCableAddress = false,
+  }) async {
+    final child = await _startLauncher(addCableAddress);
     unawaited(child.stdout.drain<void>());
     unawaited(child.stderr.drain<void>());
     child.stdin.write(base64Encode(utf8.encode(repairScript.absolute.path)));
     await child.stdin.close();
     final exitCode = await child.exitCode;
     if (exitCode != 0) throw failure(exitCode);
-    final verified = await _check(repairScript);
-    if (verified != 0) throw failure(verified);
+    // Verification runs in the same elevated process. A standard account
+    // may not be able to enumerate Windows Firewall's ActiveStore.
   }
 
-  static Future<void> repairClientCable() async {
-    final script = await _repairScript(null, name: 'repair-client-cable.ps1');
+  static Future<String> repairCable({required bool clientOnly}) async {
+    final script = await _repairScript(
+      null,
+      name: clientOnly ? 'repair-client-cable.ps1' : 'repair-host-cable.ps1',
+    );
     final result = await _check(script);
-    if (result == 0) return;
-    if (result != 15) throw failure(result);
-    await _apply(script);
+    if (result != 0) {
+      if (result != 15) throw failure(result);
+      await _apply(script);
+    }
+    return '10.77.0.10';
   }
 
   static Future<void> ensureReady({String? applicationDirectory}) async {
@@ -62,7 +76,7 @@ try {
     final exitCode = await _check(repairScript);
     if (exitCode == 0) return;
     if (exitCode != 15) throw failure(exitCode);
-    await repair(applicationDirectory: applicationDirectory);
+    await _apply(repairScript);
   }
 
   static Future<File> _repairScript(
@@ -99,9 +113,12 @@ try {
     }
   }
 
-  static Future<Process> _startLauncher() async {
+  static Future<Process> _startLauncher(bool addCableAddress) async {
+    final command = addCableAddress
+        ? _launcher.replaceFirst(r'& $helper;', r'& $helper -AddCableAddress;')
+        : _launcher;
     final utf16 = [
-      for (final unit in _launcher.codeUnits) ...[unit & 255, unit >> 8],
+      for (final unit in command.codeUnits) ...[unit & 255, unit >> 8],
     ];
     return _startPowerShell(['-EncodedCommand', base64Encode(utf16)]);
   }
@@ -146,13 +163,16 @@ try {
   ) => CenterException(switch (exitCode) {
     10 || 11 =>
       'ملفات إصلاح الشبكة ناقصة أو تخص نسخة أخرى. فك ضغط حزمة جهازك كاملة ثم حاول مجددًا.',
-    31 =>
-      'وصّل كابل الرئيسي بالساكند. يلزم وجود منفذ Ethernet فعلي واحد متصل لتحديد الكابل المطلوب.',
+    31 => 'وصّل الكابل بين الجهازين وتأكد أن منفذ Ethernet شغّال.',
+    35 =>
+      'عنوان الرئيسي الحالي 192.168.99.2. لو الكابل متصل بالساكند مباشرة، تقدر تضيف 10.77.0.10 من غير حذف العنوان القديم.',
+    37 =>
+      'فيه أكتر من كابل متصل. حدّد كابل الربط وافصل الكابلات الإضافية غير المستخدمة مؤقتًا ثم أعد المحاولة.',
     32 =>
-      'الكابل مستخدم لشبكة أخرى أو عنوان الساكند موجود على منفذ آخر. راجع توصيل الكابل المباشر.',
+      'الكابل مستخدم لشبكة أخرى أو العنوان مكرر. راجع توصيل الكابل المباشر.',
     33 =>
-      'تعذّر تثبيت عنوان الساكند. تأكد أن عنوان الرئيسي 10.77.0.10 وأن 10.77.0.1 غير مستخدم بجهاز آخر.',
-    34 => 'تعذّر ضبط كابل الساكند. راجع إعداد Ethernet وصلاحيات ويندوز.',
+      'تعذّر تثبيت العنوان. راجع عدم تكرار عنوان الرئيسي 10.77.0.10 أو الساكند 10.77.0.1.',
+    34 => 'تعذّر ضبط كابل الربط. راجع إعداد Ethernet وصلاحيات ويندوز.',
     12 =>
       'جدار الحماية يمنع هذه النسخة صراحةً. اسمح لمسار في إعدادات جدار حماية ويندوز، ثم أعد المحاولة.',
     13 =>
@@ -168,6 +188,6 @@ try {
     22 =>
       'لم يصل تأكيد انتهاء إصلاح الشبكة. انتظر قليلًا ثم اختبر الاتصال، وصدّر سجل الربط لو استمرت المشكلة.',
     _ =>
-      'تعذر إصلاح صلاحيات الشبكة. حاول مجددًا ووافق على طلب المسؤول، أو صدّر سجل مشكلة الربط.',
+      'تعذّر إكمال إصلاح الشبكة (رمز ويندوز $exitCode). صوّر الرسالة وراجع صلاحيات المسؤول.',
   }, diagnosticCode: exitCode);
 }

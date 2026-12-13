@@ -1,3 +1,5 @@
+import '../../lan/lan_controller.dart';
+import 'login_lan_repair.dart';
 import 'package:massar_center/shared/scrollable_dialog.dart';
 import 'package:massar_center/shared/problem_reporting.dart';
 import 'package:flutter/material.dart';
@@ -11,6 +13,7 @@ class AuthScreen extends StatefulWidget {
     super.key,
     required this.store,
     this.onOpenLan,
+    this.lanController,
     this.onOpenNetwork,
     this.onOpenPreparedExams,
     this.onSignedIn,
@@ -18,6 +21,7 @@ class AuthScreen extends StatefulWidget {
   });
   final CenterStore store;
   final VoidCallback? onOpenLan;
+  final LanController? lanController;
   final VoidCallback? onOpenNetwork;
   final VoidCallback? onOpenPreparedExams;
   final ValueChanged<bool>? onSignedIn;
@@ -119,6 +123,8 @@ class _AuthScreenState extends State<AuthScreen> {
                   child: AppearanceToggle(),
                 ),
                 const SizedBox(height: 20),
+                if (widget.lanController case final controller?)
+                  LoginLanRepair(controller: controller, enabled: !_busy),
                 if (widget.onOpenNetwork != null)
                   OutlinedButton.icon(
                     key: const Key('auth-network-setup'),

@@ -87,6 +87,14 @@ class _LanSettingsPageState extends State<LanSettingsPage> {
       }
       return;
     }
+    if (!_busy &&
+        controller.isClientOnly &&
+        controller.endpoints.length == 1 &&
+        _selectedEndpoint == null &&
+        !_discovering) {
+      _selectEndpoint(controller.endpoints.single);
+      return;
+    }
     if (_autoDiscoveryRequested ||
         !(controller.isClientOnly ||
             _choice == LanMode.client ||

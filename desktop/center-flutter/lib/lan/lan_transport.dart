@@ -116,6 +116,20 @@ class LanTransport {
     return response;
   }
 
+  Future<void> verifyPairing() async {
+    await health();
+    try {
+      final response = await get('/api/device-health');
+      if (response['paired'] != true) {
+        throw const CenterException('لم يؤكد الرئيسي صلاحية ربط الجهاز.');
+      }
+    } on LanAuthorizationException catch (error) {
+      // Older bridges require a staff session on every route except login.
+      // The gateway rejects a revoked device first with device_not_paired.
+      if (error.requiresPairing) rethrow;
+    }
+  }
+
   void _verifyIdentity(Map<String, dynamic> response) {
     if (response['protocol'] != 1 || response['hostId'] != endpoint.hostId) {
       reportLan(

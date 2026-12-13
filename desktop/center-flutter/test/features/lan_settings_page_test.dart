@@ -11,6 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:massar_center/application/center_store.dart';
 import 'package:massar_center/domain/models.dart';
 import 'package:massar_center/features/management/lan_settings_page.dart';
+import 'package:massar_center/features/auth/auth_screen.dart';
 import 'package:massar_center/lan/lan_controller.dart';
 import 'package:massar_center/lan/lan_host_process.dart';
 import 'package:massar_center/lan/lan_firewall_repair.dart';
@@ -90,6 +91,7 @@ void main() {
     Future<Map<String, dynamic>> Function(Map<String, dynamic>)? hotspot,
     Future<void> Function()? repairNetwork,
     Future<void> Function()? prepareNetwork,
+    Future<String> Function({required bool clientOnly})? repairCable,
   }) async {
     directory = await Directory.systemTemp.createTemp('massar-lan-controller-');
     hostStore = await CenterStore.open(directory: '${directory.path}/host');
@@ -145,11 +147,13 @@ void main() {
       homeworkHotspot: hotspot,
       hostProcess: hostWorker,
       repairNetwork: repairNetwork,
+      repairCable: repairCable,
       prepareNetwork: prepareNetwork ?? () async {},
       searchHosts: () async => [],
     );
     client = LanController(
       clientOnly: clientOnly,
+      repairCable: repairCable,
       localStore: localStore,
       hostProcess: _TestHostProcess(binary),
       searchHosts: () async {
@@ -355,6 +359,183 @@ void main() {
     await host.startHost(name: 'الجهاز الرئيسي للاختبار');
     discovered = [host.hostReady!.endpoint];
   }
+
+  testLanWidgets(
+    'Windows host login repair checks both roles without changing pairing or granting access',
+    (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      final calls = <String>[];
+      await realAsync(tester, () async {
+        await setUpFixture(
+          clientOnly: true,
+          repairCable: ({required clientOnly}) async {
+            calls.add(clientOnly ? 'client' : 'host');
+            return InternetAddress.loopbackIPv4.address;
+          },
+          repairNetwork: () async {
+            calls.add('firewall');
+          },
+        );
+        await expectLater(
+          host.repairAtLogin((_) {}),
+          throwsA(isA<CenterException>()),
+        );
+        expect(calls, isEmpty);
+        hostStore.signOut();
+        expect(await host.repairAtLogin((_) {}), contains('سجّل الدخول'));
+        expect(host.isHost, isFalse);
+        expect(host.hostReady, isNull);
+        await hostStore.signIn('host-owner', 'host-password-123');
+        await startFixture();
+        await client.pairHost(host.hostReady!.endpoint, host.pairingCode!);
+        final token = client.configuration!.deviceToken;
+        final ready = host.hostReady;
+        hostStore.signOut();
+        await host.repairAtLogin((_) {});
+        expect(host.hostReady, same(ready));
+        expect(await client.repairAtLogin((_) {}), contains('تم التحقق'));
+        expect(client.activeStore.currentUser, isNull);
+        expect(client.status, LanConnectionStatus.connected);
+        await hostWorker.stop();
+        await waitFor(() => host.hostReady == null);
+        await expectLater(
+          client.repairAtLogin((_) {}),
+          throwsA(
+            isA<CenterException>().having(
+              (e) => e.message,
+              'port',
+              contains('مفيش اتصال'),
+            ),
+          ),
+        );
+        expect(client.configuration!.deviceToken, token);
+        await host.repairAtLogin((_) {});
+        expect(host.status, LanConnectionStatus.hosting);
+        expect(host.canConfigureHost, isFalse);
+        expect(hostStore.currentUser, isNull);
+        expect(calls, [
+          'firewall',
+          'host',
+          'firewall',
+          'host',
+          'client',
+          'firewall',
+          'host',
+        ]);
+        discovered = [host.hostReady!.endpoint];
+        expect(await client.repairAtLogin((_) {}), contains('تم التحقق'));
+        expect(client.configuration!.endpoint!.port, host.hostReady!.port);
+        expect(client.configuration!.deviceToken, token);
+        await hostStore.signIn('host-owner', 'host-password-123');
+        await host.revokeDevice(client.configuration!.deviceId);
+        await expectLater(
+          client.repairAtLogin((_) {}),
+          throwsA(
+            isA<LanAuthorizationException>().having(
+              (e) => e.requiresPairing,
+              'revoked',
+              true,
+            ),
+          ),
+        );
+        expect(client.configuration!.deviceToken, token);
+        expect(client.activeStore.remoteConnected, isFalse);
+        expect(client.activeStore.currentUser, isNull);
+      });
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testLanWidgets(
+    'Windows host login repair dialog reports cable failure and retries without login',
+    (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      var tries = 0;
+      await realAsync(tester, () async {
+        await setUpFixture(
+          clientOnly: true,
+          repairCable: ({required clientOnly}) async {
+            if (++tries == 1) throw LanFirewallRepair.failure(31);
+            return InternetAddress.loopbackIPv4.address;
+          },
+          repairNetwork: () async {},
+        );
+        hostStore.signOut();
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: MassarTheme.light,
+          home: AuthScreen(store: hostStore, lanController: host),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tap(tester, find.byKey(const Key('auth-repair-lan')));
+      await waitUi(
+        tester,
+        () => find.text('إعادة المحاولة').evaluate().isNotEmpty,
+      );
+      expect(find.textContaining('وصّل الكابل'), findsOneWidget);
+      await tap(tester, find.text('إعادة المحاولة'));
+      await waitUi(
+        tester,
+        () => find.textContaining('تم تجهيز الكابل').evaluate().isNotEmpty,
+      );
+      expect(tries, 2);
+      expect(hostStore.currentUser, isNull);
+      expect(host.isHost, isFalse);
+      await tap(tester, find.text('إغلاق'));
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: MassarTheme.light,
+          home: AuthScreen(store: localStore, lanController: client),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('إصلاح اتصال الساكند تلقائيًا'), findsOneWidget);
+    },
+  );
+
+  testLanWidgets(
+    'Windows host still checks the saved server on cable conflict and new clients never pair by discovery alone',
+    (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      var grants = 0;
+      await realAsync(tester, () async {
+        await setUpFixture(
+          clientOnly: true,
+          repairNetwork: () async {
+            grants++;
+          },
+          repairCable: ({required clientOnly}) async =>
+              throw LanFirewallRepair.failure(35),
+        );
+        await startFixture();
+        expect(await client.repairAtLogin((_) {}), contains('كود الربط'));
+        expect(client.activeStore.isRemote, isFalse);
+        expect(client.configuration!.deviceToken, isNull);
+        hostStore.signOut();
+        await hostWorker.stop();
+        await waitFor(() => host.hostReady == null);
+        final warnings = <String>[];
+        await expectLater(
+          host.repairAtLogin((_) {}, warning: warnings.add),
+          throwsA(
+            isA<CenterException>().having(
+              (e) => e.diagnosticCode,
+              'static address',
+              35,
+            ),
+          ),
+        );
+        expect(warnings.single, contains('192.168.99.2'));
+        expect(host.status, LanConnectionStatus.hosting);
+        expect(hostStore.currentUser, isNull);
+        expect(grants, 1);
+      });
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testLanWidgets(
     'Windows host prepares its new folder automatically and retries on saved startup after UAC cancellation',

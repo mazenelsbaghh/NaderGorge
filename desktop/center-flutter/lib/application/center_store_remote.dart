@@ -416,13 +416,8 @@ class _RemoteCenterStore extends CenterStore {
       // Waiting for a background GET must not hold the command queue. Apply
       // only against its captured session/version, inside that same queue.
       if (session == null) {
-        final health = await transport.health();
-        if (health['hostId'] != transport.endpoint.hostId ||
-            health['protocol'] != 1) {
-          throw const CenterException(
-            'الجهاز المتصل لا يطابق جهاز السنتر المحفوظ.',
-          );
-        }
+        // Reachability alone does not authorize a revoked secondary.
+        await transport.verifyPairing();
         await _exclusive(() async {
           if (currentSnapshot() && !_connected) {
             _connected = true;

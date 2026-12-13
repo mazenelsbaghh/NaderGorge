@@ -15,6 +15,7 @@ import 'cloud/cloud_support_controller.dart';
 import 'cloud/app_update_controller.dart';
 import 'features/attendance/attendance_workspace.dart';
 import 'features/auth/auth_screen.dart';
+import 'features/auth/login_lan_repair.dart';
 import 'features/management/management_workspace.dart';
 import 'features/management/lan_settings_page.dart';
 import 'features/exams/exam_workspace.dart';
@@ -610,6 +611,7 @@ class _CenterAppState extends State<CenterApp> {
                 return Scaffold(
                   body: Column(
                     children: [
+                      LoginLanRepair(controller: _lan),
                       if (_exams != null)
                         FilledButton.icon(
                           onPressed: () => _openExams(context),
@@ -718,6 +720,7 @@ class _CenterAppState extends State<CenterApp> {
                     builder: (context, _) => AuthScreen(
                       key: ValueKey(store),
                       store: store,
+                      lanController: _lan,
                       onOpenLan: () => _openLan(context),
                       onOpenNetwork: _exams == null
                           ? null

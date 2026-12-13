@@ -13,6 +13,8 @@ import 'lan_firewall_repair.dart';
 import 'lan_settings.dart';
 import 'lan_transport.dart';
 
+part 'lan_login_repair.dart';
+
 enum LanConnectionStatus {
   standalone,
   hosting,
@@ -32,10 +34,12 @@ class LanController extends ChangeNotifier {
     this.homeworkHotspot,
     Future<void> Function()? repairNetwork,
     Future<void> Function()? prepareNetwork,
+    Future<String> Function({required bool clientOnly})? repairCable,
   }) : _settings =
            settings ?? LanSettings(File(localStore.databasePath).parent),
        _hostProcess = hostProcess ?? LanHostProcess(),
        _searchHosts = searchHosts ?? (() => LanDiscovery.search()),
+       _repairCable = repairCable ?? LanFirewallRepair.repairCable,
        _repairNetwork = repairNetwork ?? LanFirewallRepair.repair,
        _prepareNetwork = prepareNetwork ?? LanFirewallRepair.ensureReady,
        _activeStore = localStore;
@@ -105,6 +109,7 @@ class LanController extends ChangeNotifier {
   bool get isClientOnly => clientOnly;
   final LanSettings _settings;
   final LanHostProcess _hostProcess;
+  final Future<String> Function({required bool clientOnly}) _repairCable;
   final Future<void> Function() _repairNetwork;
   final Future<void> Function() _prepareNetwork;
   String? _networkPreparationError;
@@ -114,6 +119,10 @@ class LanController extends ChangeNotifier {
 
   Future<void> repairHostNetwork() => _exclusive(() async {
     _requireHostStaff();
+    await _repairHostPermissions();
+  });
+
+  Future<void> _repairHostPermissions() async {
     try {
       await _repairNetwork();
       _networkPreparationError = null;
@@ -122,7 +131,8 @@ class LanController extends ChangeNotifier {
       reportLan('lan.control', 'config', error: error);
       rethrow;
     }
-  });
+  }
+
   final Future<List<LanEndpoint>> Function() _searchHosts;
   CenterStore _activeStore;
   LanConfiguration? _configuration;
@@ -431,42 +441,76 @@ class LanController extends ChangeNotifier {
   bool get supportsClientCableRepair =>
       clientOnly && defaultTargetPlatform == TargetPlatform.windows;
 
+  bool get supportsLoginRepair =>
+      defaultTargetPlatform == TargetPlatform.windows &&
+      _configuration != null &&
+      (clientOnly || identical(activeStore, localStore));
+
   Future<void> repairClientCable() => _exclusive(() async {
+    await _repairSecondary((_) {});
+  });
+
+  Future<String> _repairSecondary(ValueChanged<String> step) async {
     if (!supportsClientCableRepair) {
       throw const CenterException('إصلاح كابل الربط متاح على ساكند ويندوز.');
     }
-    await LanFirewallRepair.repairClientCable();
+    step('فحص كابل الساكند وضبط العنوان 10.77.0.1');
+    final address = await _repairCable(clientOnly: true);
     final config = _configuration;
     final saved = config?.endpoint;
+    final port = saved?.port ?? 43873;
+    step('اختبار الوصول للرئيسي على المنفذ $port');
+    await _testCablePort(address, port);
     if (saved == null || config?.deviceToken == null) {
+      step('البحث عن الجهاز الرئيسي للربط لأول مرة');
       _endpoints = await _searchHosts();
       if (_endpoints.isEmpty) {
         throw const CenterException(
-          'عنوان الساكند جاهز. شغّل الربط على الرئيسي بعنوان 10.77.0.10 ثم أعد البحث.',
+          'المنفذ متاح لكن البحث لم يجد الرئيسي. استخدم بيانات الربط اليدوي وراجع البصمة على الجهازين.',
         );
       }
-      return;
+      return 'تم العثور على أجهزة للربط. اختَر الرئيسي وراجع البصمة وأدخل كود الربط لأول مرة.';
     }
+    step('التحقق من بصمة الرئيسي وإعادة الاتصال');
     final direct = LanEndpoint(
       hostId: saved.hostId,
       name: saved.name,
-      address: '10.77.0.10',
+      address: address,
       port: saved.port,
       certificateSha256: saved.certificateSha256,
     );
-    final probe = LanTransport(direct, '');
+    await _verifyPairedEndpoint(direct, config!.deviceToken!);
+    return _connectVerified(direct);
+  }
+
+  Future<void> _verifyPairedEndpoint(LanEndpoint endpoint, String token) async {
+    final probe = LanTransport(endpoint, token);
     try {
-      await probe.health();
-    } on CenterException {
+      await probe.verifyPairing().timeout(const Duration(seconds: 6));
+    } on LanAuthorizationException {
+      rethrow;
+    } on TimeoutException {
       throw const CenterException(
-        'عنوان الساكند جاهز. تعذّر التحقق من الرئيسي على 10.77.0.10؛ راجع عنوانه وتشغيل الربط وصلاحيات الشبكة عليه.',
+        'الرئيسي لا يرد على طلب التحقق. جرّب إصلاح الاتصال عليه.',
+      );
+    } on CenterException catch (error) {
+      throw CenterException(
+        'المنفذ متاح لكن تعذّر تأكيد هوية الرئيسي وخدمة الربط. راجع البصمة على الجهازين. تم الاحتفاظ بالربط المحفوظ.',
+        cause: error,
       );
     } finally {
       probe.close();
     }
-    if (saved.address != direct.address || !activeStore.isRemote) {
+  }
+
+  Future<String> _connectVerified(LanEndpoint direct) async {
+    final config = _configuration!;
+    final saved = config.endpoint!;
+    if (saved.address != direct.address ||
+        saved.port != direct.port ||
+        !activeStore.isRemote) {
       await _activateClient(
-        config!.copyWith(mode: LanMode.client, endpoint: direct),
+        config.copyWith(mode: LanMode.client, endpoint: direct),
         persist: true,
       );
     }
@@ -476,19 +520,44 @@ class LanController extends ChangeNotifier {
         'الكابل يصل للرئيسي، لكن الربط المحفوظ لم يتأكد. راجع صلاحية ربط الجهاز ثم أعد الاتصال.',
       );
     }
-  });
+    return 'تم التحقق من الرئيسي والاتصال به. تقدر تسجّل دخولك الآن.';
+  }
+
+  Future<void> _testCablePort(String address, int port) async {
+    try {
+      final socket = await Socket.connect(
+        address,
+        port,
+        timeout: const Duration(seconds: 4),
+      );
+      socket.destroy();
+      reportLan('lan.probe', 'connect', metrics: {'port': port});
+    } on SocketException catch (error) {
+      reportLan('lan.probe', 'connect', error: error, metrics: {'port': port});
+      throw CenterException(
+        clientOnly
+            ? 'الساكند جاهز، لكن مفيش اتصال بالرئيسي على $address:$port. شغّل إصلاح الاتصال على الرئيسي وراجع الكابل ثم أعد المحاولة.'
+            : 'السيرفر يعمل داخليًا لكن عنوان الكابل $address لا يستجيب على المنفذ $port. راجع توصيل الكابل.',
+        cause: error,
+      );
+    }
+  }
+
+  Future<void> _checkLocalServer() async {
+    if (!_hostProcess.isRunning || _hostReady == null) {
+      throw const CenterException('السيرفر المحلي متوقف.');
+    }
+    final probe = LanTransport(_hostReady!.endpoint, '');
+    try {
+      await probe.health();
+    } finally {
+      probe.close();
+    }
+  }
 
   Future<void> testConnection() => _exclusive(() async {
     if (isHost) {
-      if (!_hostProcess.isRunning || _hostReady == null) {
-        throw const CenterException('السيرفر المحلي متوقف.');
-      }
-      final probe = LanTransport(_hostReady!.endpoint, '');
-      try {
-        await probe.health();
-      } finally {
-        probe.close();
-      }
+      await _checkLocalServer();
       return;
     }
     if (!activeStore.isRemote) {
@@ -547,6 +616,7 @@ class LanController extends ChangeNotifier {
       return;
     }
     try {
+      await _verifyPairedEndpoint(matching, _configuration!.deviceToken!);
       await _activateClient(
         _configuration!.copyWith(endpoint: matching),
         persist: true,
@@ -693,9 +763,12 @@ class LanController extends ChangeNotifier {
     await _loadDevices();
   });
 
-  Future<void> _startHost(LanConfiguration candidate) async {
+  Future<void> _startHost(
+    LanConfiguration candidate, {
+    bool permissionsReady = false,
+  }) async {
     await _stopHostResources();
-    await _prepareHostNetwork();
+    if (!permissionsReady) await _prepareHostNetwork();
     final bridge = await CenterStoreHostBridge.start(localStore);
     try {
       final ready = await _hostProcess.start(
