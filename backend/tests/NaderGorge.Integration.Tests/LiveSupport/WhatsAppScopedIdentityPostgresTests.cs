@@ -91,6 +91,12 @@ public sealed class WhatsAppScopedIdentityPostgresTests
         Assert.Equal(2, await db.LiveSupportMessages.CountAsync());
         Assert.Single(await db.LiveSupportConversations.ToListAsync());
         Assert.Equal("201099999999", (await db.LiveSupportBlockDeliveries.SingleAsync()).PhoneNumber);
+        // A retained block may use the scoped identifier even after the contact's phone becomes known.
+        (await db.LiveSupportContactBlocks.SingleAsync()).PhoneNumber = ScopedId;
+        (await db.LiveSupportBlockDeliveries.SingleAsync()).PhoneNumber = ScopedId;
+        await db.SaveChangesAsync();
+        await IngestAsync(service, "blocked-legacy-phone", null, "201099999999");
+        Assert.Equal(2, await db.LiveSupportMessages.CountAsync());
         var snapshot = await new LiveSupportService(db, new EnabledSettings()).GetParticipantConversationAsync(
             new(NaderGorge.Domain.Enums.LiveSupportParticipantType.Guest, null, conversation.GuestSessionId), conversation.Id, default);
         Assert.True(snapshot!.IsSupportBlocked);

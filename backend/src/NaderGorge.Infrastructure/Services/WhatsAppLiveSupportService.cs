@@ -347,7 +347,8 @@ public sealed class WhatsAppLiveSupportService(
         if (await db.LiveSupportWhatsAppMessages.AnyAsync(item => item.MetaMessageId == metaMessageId, ct)) return;
         var accountId = account?.Id;
         var peerBindings = db.LiveSupportWhatsAppBindings.Where(peer => peer.AccountId == accountId &&
-            identity.BusinessScopedUserId != null && peer.BusinessScopedUserId == identity.BusinessScopedUserId);
+            ((identity.BusinessScopedUserId != null && peer.BusinessScopedUserId == identity.BusinessScopedUserId) ||
+             (identity.Phone != null && (peer.WhatsAppUserId == whatsAppUserId || peer.PhoneNumber == identity.LocalPhone))));
         var contactBlock = await db.LiveSupportContactBlocks.Where(block => block.UnblockedAt == null &&
             (block.PhoneNumber == whatsAppUserId || (identity.BusinessScopedUserId != null && block.PhoneNumber == identity.BusinessScopedUserId) ||
              peerBindings.Any(peer => peer.WhatsAppUserId == block.PhoneNumber || peer.GuestSessionId == block.GuestSessionId ||
