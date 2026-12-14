@@ -3030,7 +3030,7 @@ public class AppDbContext : DbContext, IAppDbContext
         {
             e.ToTable("live_support_contact_blocks");
             e.Property(x => x.Reason).HasMaxLength(500).IsRequired();
-            e.Property(x => x.PhoneNumber).HasMaxLength(32);
+            e.Property(x => x.PhoneNumber).HasMaxLength(135);
             e.Property(x => x.Version).IsConcurrencyToken();
             e.HasIndex(x => x.ConversationId).IsUnique().HasFilter("\"UnblockedAt\" IS NULL");
             e.HasIndex(x => new { x.StudentUserId, x.UnblockedAt });
@@ -3041,7 +3041,7 @@ public class AppDbContext : DbContext, IAppDbContext
         modelBuilder.Entity<LiveSupportBlockDelivery>(e =>
         {
             e.ToTable("live_support_block_deliveries");
-            e.Property(x => x.PhoneNumber).HasMaxLength(32).IsRequired();
+            e.Property(x => x.PhoneNumber).HasMaxLength(135).IsRequired();
             e.Property(x => x.Status).HasMaxLength(32).IsRequired();
             e.Property(x => x.NoticeStatus).HasMaxLength(32).IsRequired();
             e.Property(x => x.FailureCode).HasMaxLength(120);
@@ -3055,7 +3055,9 @@ public class AppDbContext : DbContext, IAppDbContext
         {
             e.ToTable("live_support_whatsapp_bindings");
             e.HasOne<LiveSupportWhatsAppAccount>().WithMany().HasForeignKey(x => x.AccountId).OnDelete(DeleteBehavior.Restrict);
-            e.Property(x => x.WhatsAppUserId).HasMaxLength(32).IsRequired();
+            e.Property(x => x.WhatsAppUserId).HasMaxLength(135).IsRequired();
+            e.Property(x => x.BusinessScopedUserId).HasMaxLength(135);
+            e.HasIndex(x => new { x.BusinessScopedUserId, x.LastInboundAt });
             e.Property(x => x.PhoneNumber).HasMaxLength(32).IsRequired();
             e.Property(x => x.DisplayName).HasMaxLength(120).IsRequired();
             e.Property(x => x.Version).IsConcurrencyToken();

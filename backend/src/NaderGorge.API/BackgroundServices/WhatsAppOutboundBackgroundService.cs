@@ -202,7 +202,8 @@ public sealed class WhatsAppOutboundBackgroundService(
         LiveSupportWhatsAppBinding binding,
         CancellationToken ct)
     {
-        var phoneNumber = binding.PhoneNumber;
+        var phoneNumber = string.IsNullOrWhiteSpace(binding.PhoneNumber)
+            ? binding.BusinessScopedUserId ?? binding.WhatsAppUserId : binding.PhoneNumber;
         if (binding.AccountId.HasValue) return await SendBaileysAsync(context, delivery, binding, ct);
         if (delivery.MessageType == "template") return await SendTemplateAsync(context, delivery, phoneNumber, ct);
         var supportMessage = await context.Db.LiveSupportMessages.AsNoTracking()

@@ -233,6 +233,10 @@ export default function ContentSubscribersTab({
         </div>
       </div>
 
+      <p className="mb-3 text-xs leading-6 text-[var(--admin-muted)]">
+        التنزيل خاص بمشتركي هذا المستوى فقط، ويشمل بياناتهم والحصص والفيديوهات التي بدأوا مشاهدتها والتي لم يبدأوها.
+      </p>
+
       {/* Table */}
       <AdminDataTable<ContentSubscriberDto>
         data={subscribers}

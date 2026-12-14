@@ -8,6 +8,7 @@ public sealed class LiveSupportWhatsAppBinding : BaseEntity
     public Guid ConversationId { get; set; }
     public Guid GuestSessionId { get; set; }
     public string WhatsAppUserId { get; set; } = string.Empty;
+    public string? BusinessScopedUserId { get; set; }
     public string PhoneNumber { get; set; } = string.Empty;
     public string DisplayName { get; set; } = string.Empty;
     public DateTime LastInboundAt { get; set; }

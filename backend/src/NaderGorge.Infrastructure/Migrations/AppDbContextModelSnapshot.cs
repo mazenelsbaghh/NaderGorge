@@ -8549,8 +8549,8 @@ namespace NaderGorge.Infrastructure.Migrations
 
                     b.Property<string>("PhoneNumber")
                         .IsRequired()
-                        .HasMaxLength(32)
-                        .HasColumnType("character varying(32)");
+                        .HasMaxLength(135)
+                        .HasColumnType("character varying(135)");
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -8594,8 +8594,8 @@ namespace NaderGorge.Infrastructure.Migrations
                         .HasColumnType("uuid");
 
                     b.Property<string>("PhoneNumber")
-                        .HasMaxLength(32)
-                        .HasColumnType("character varying(32)");
+                        .HasMaxLength(135)
+                        .HasColumnType("character varying(135)");
 
                     b.Property<string>("Reason")
                         .IsRequired()
@@ -9535,6 +9535,10 @@ namespace NaderGorge.Infrastructure.Migrations
                     b.Property<Guid?>("AccountId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("BusinessScopedUserId")
+                        .HasMaxLength(135)
+                        .HasColumnType("character varying(135)");
+
                     b.Property<Guid>("ConversationId")
                         .HasColumnType("uuid");
 
@@ -9569,8 +9573,8 @@ namespace NaderGorge.Infrastructure.Migrations
 
                     b.Property<string>("WhatsAppUserId")
                         .IsRequired()
-                        .HasMaxLength(32)
-                        .HasColumnType("character varying(32)");
+                        .HasMaxLength(135)
+                        .HasColumnType("character varying(135)");
 
                     b.HasKey("Id");
 
@@ -9580,6 +9584,8 @@ namespace NaderGorge.Infrastructure.Migrations
                         .IsUnique();
 
                     b.HasIndex("GuestSessionId");
+
+                    b.HasIndex("BusinessScopedUserId", "LastInboundAt");
 
                     b.HasIndex("PhoneNumber", "LastInboundAt");
 

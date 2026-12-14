@@ -39,11 +39,19 @@ public sealed class WhatsAppLiveSupportService(
         if (!payload.TryGetProperty("entry", out var entries) || entries.ValueKind != JsonValueKind.Array) return;
         foreach (var entry in entries.EnumerateArray())
         {
-            if (!MatchesBusinessAccount(entry)) continue;
+            if (!MatchesBusinessAccount(entry))
+            {
+                logger?.LogWarning("WhatsApp webhook ignored. Reason=BusinessAccountMismatch");
+                continue;
+            }
             foreach (var change in Array(entry, "changes"))
             {
                 if (!change.TryGetProperty("value", out var value)) continue;
-                if (!MatchesPhoneNumber(value)) continue;
+                if (!MatchesPhoneNumber(value))
+                {
+                    logger?.LogWarning("WhatsApp webhook ignored. Reason=PhoneNumberMismatch");
+                    continue;
+                }
                 foreach (var status in Array(value, "statuses")) await ApplyStatusAsync(status, ct);
                 foreach (var message in Array(value, "messages")) await IngestAsync(value, message, ct);
             }
@@ -324,30 +332,43 @@ public sealed class WhatsAppLiveSupportService(
         if (string.Equals(Text(message, "type"), "reaction", StringComparison.Ordinal)) return;
 
         var metaMessageId = Text(message, "id");
-        var whatsAppUserId = Text(message, "from");
-        if (metaMessageId is null || whatsAppUserId is null) return;
+        var identity = WhatsAppInboundIdentity.Read(envelope, message);
+        if (metaMessageId is null || identity is null)
+        {
+            logger?.LogWarning("WhatsApp inbound ignored. Reason=MissingOrInvalidIdentity MessageFingerprint={MessageFingerprint}",
+                metaMessageId is null ? "missing" : Hash(metaMessageId)[..16]);
+            return;
+        }
+        var whatsAppUserId = identity.Address;
         var providerTimestamp = ProviderTimestamp(message);
         var isFromStaff = account is not null && message.TryGetProperty("fromMe", out var fromMe) && fromMe.ValueKind == JsonValueKind.True;
         if (!isFromStaff && !isHistory && IsOptOutKeyword(message))
             await campaigns.RecordInboundOptOutAsync(whatsAppUserId, metaMessageId, providerTimestamp, ct);
         if (await db.LiveSupportWhatsAppMessages.AnyAsync(item => item.MetaMessageId == metaMessageId, ct)) return;
-        var contactBlock = await LiveSupportBlockPolicy.ForParticipant(db, null, null, whatsAppUserId).FirstOrDefaultAsync(ct);
+        var accountId = account?.Id;
+        var peerBindings = db.LiveSupportWhatsAppBindings.Where(peer => peer.AccountId == accountId &&
+            identity.BusinessScopedUserId != null && peer.BusinessScopedUserId == identity.BusinessScopedUserId);
+        var contactBlock = await db.LiveSupportContactBlocks.Where(block => block.UnblockedAt == null &&
+            (block.PhoneNumber == whatsAppUserId || (identity.BusinessScopedUserId != null && block.PhoneNumber == identity.BusinessScopedUserId) ||
+             peerBindings.Any(peer => peer.WhatsAppUserId == block.PhoneNumber || peer.GuestSessionId == block.GuestSessionId ||
+                (block.StudentUserId != null && db.LiveSupportConversations.Any(conversation => conversation.Id == peer.ConversationId &&
+                    (conversation.StudentUserId == block.StudentUserId || conversation.LinkedStudentUserId == block.StudentUserId))))))
+            .FirstOrDefaultAsync(ct);
         if (contactBlock is not null)
         {
-            var accountId = account?.Id;
             if (!await db.LiveSupportBlockDeliveries.AnyAsync(item => item.BlockId == contactBlock.Id && item.AccountId == accountId, ct))
             {
                 db.LiveSupportBlockDeliveries.Add(new LiveSupportBlockDelivery
                 {
-                    BlockId = contactBlock.Id, AccountId = accountId, PhoneNumber = whatsAppUserId, Version = 1
+                    BlockId = contactBlock.Id, AccountId = accountId, PhoneNumber = contactBlock.PhoneNumber ?? whatsAppUserId, Version = 1
                 });
                 await db.SaveChangesAsync(ct);
             }
             return;
         }
-        var displayName = ContactName(envelope, whatsAppUserId);
+        var displayName = identity.DisplayName;
         var (content, messageType, attachmentId) = await ContentAsync(message, ct, account, baileysMessage);
-        var (conversation, participant, binding) = await ConversationAsync(whatsAppUserId, displayName, providerTimestamp, ct, account, isHistory || isFromStaff);
+        var (conversation, participant, binding) = await ConversationAsync(identity, providerTimestamp, ct, account, isHistory || isFromStaff);
         if (!isFromStaff) binding.DisplayName = displayName;
         if (!isFromStaff) AdvanceCustomerServiceWindow(binding, providerTimestamp);
         binding.Version++;
@@ -370,38 +391,62 @@ public sealed class WhatsAppLiveSupportService(
             Version = 1
         });
         await db.SaveChangesAsync(ct);
+        if (identity.Phone is null)
+            logger?.LogInformation("WhatsApp scoped-identity message recorded. MessageFingerprint={MessageFingerprint} ConversationId={ConversationId}",
+                Hash(metaMessageId)[..16], conversation.Id);
     }
 
     private async Task<(LiveSupportConversation Conversation, LiveSupportParticipantIdentity Participant, LiveSupportWhatsAppBinding Binding)> ConversationAsync(
-        string whatsAppUserId,
-        string displayName,
+        WhatsAppInboundIdentity identity,
         DateTime providerTimestamp,
         CancellationToken ct,
         LiveSupportWhatsAppAccount? account = null,
         bool importOnly = false)
     {
         var accountId = account?.Id;
-        var binding = await db.LiveSupportWhatsAppBindings
-            .Where(item => item.WhatsAppUserId == whatsAppUserId && item.AccountId == accountId && (importOnly || db.LiveSupportConversations.Any(conversation => conversation.Id == item.ConversationId &&
+        var whatsAppUserId = identity.Address;
+        var displayName = identity.DisplayName;
+        var scopedId = identity.BusinessScopedUserId;
+        var phone = identity.LocalPhone ?? string.Empty;
+        var contactBindings = db.LiveSupportWhatsAppBindings.Where(item => item.AccountId == accountId &&
+            ((scopedId != null && item.BusinessScopedUserId == scopedId) ||
+             (identity.Phone != null && (item.WhatsAppUserId == whatsAppUserId || item.PhoneNumber == phone) &&
+                (scopedId == null || item.BusinessScopedUserId == null))));
+        var aliases = await contactBindings.ToListAsync(ct);
+        foreach (var alias in aliases)
+        {
+            alias.BusinessScopedUserId ??= scopedId;
+            if (identity.Phone is not null) alias.PhoneNumber = phone;
+        }
+        var binding = await contactBindings
+            .Where(item => (importOnly || db.LiveSupportConversations.Any(conversation => conversation.Id == item.ConversationId &&
                 conversation.Status != LiveSupportConversationStatus.Closed && conversation.Status != LiveSupportConversationStatus.Abandoned)))
             .OrderByDescending(item => item.LastInboundAt).FirstOrDefaultAsync(ct);
         if (binding is not null)
         {
             var existing = await db.LiveSupportConversations.SingleAsync(item => item.Id == binding.ConversationId, ct);
+            if (identity.Phone is not null)
+            {
+                var linkedId = await FindStudentAsync(phone, ct);
+                if (linkedId.HasValue && existing.LinkedStudentUserId == null) existing.LinkedStudentUserId = linkedId;
+            }
             return (existing, new LiveSupportParticipantIdentity(LiveSupportParticipantType.Guest, null, binding.GuestSessionId), binding);
         }
 
-        var phone = NormalizePhone(whatsAppUserId);
         var channelIdentity = account is null ? "WhatsApp Cloud API" : "Baileys:" + account.Id;
-        var guest = await db.LiveSupportGuestSessions
-            .Where(item => item.PhoneNumber == phone && item.RevokedAt == null && item.UserAgentSummary == channelIdentity)
+        var priorGuestId = aliases.OrderByDescending(item => item.LastInboundAt).Select(item => (Guid?)item.GuestSessionId).FirstOrDefault();
+        var guest = priorGuestId.HasValue ? await db.LiveSupportGuestSessions.SingleAsync(item => item.Id == priorGuestId, ct) :
+            identity.Phone is null ? null : await db.LiveSupportGuestSessions
+            .Where(item => item.PhoneNumber == phone && item.RevokedAt == null && item.UserAgentSummary == channelIdentity &&
+                !db.LiveSupportWhatsAppBindings.Any(previous => previous.GuestSessionId == item.Id && previous.AccountId == accountId &&
+                    scopedId != null && previous.BusinessScopedUserId != null && previous.BusinessScopedUserId != scopedId))
             .OrderByDescending(item => item.CreatedAt).FirstOrDefaultAsync(ct);
         if (guest is null)
         {
             guest = new LiveSupportGuestSession
             {
                 DisplayName = displayName,
-                PhoneNumber = phone,
+                PhoneNumber = identity.LocalPhone,
                 SecurityStampHash = RandomHash(),
                 CreatedIpHash = Hash("whatsapp-cloud"),
                 ExpiresAt = DateTime.UtcNow.AddYears(10),
@@ -414,6 +459,7 @@ public sealed class WhatsAppLiveSupportService(
         else
         {
             guest.DisplayName = displayName;
+            if (identity.LocalPhone is not null) guest.PhoneNumber = identity.LocalPhone;
             guest.LastSeenAt = DateTime.UtcNow;
             await db.SaveChangesAsync(ct);
         }
@@ -423,7 +469,7 @@ public sealed class WhatsAppLiveSupportService(
             .OrderByDescending(item => item.CreatedAt).FirstOrDefaultAsync(ct);
         if (conversation is null)
         {
-            var previousConversationId = await LatestTerminalWhatsAppConversationIdAsync(whatsAppUserId, ct, accountId);
+            var previousConversationId = await LatestTerminalWhatsAppConversationIdAsync(scopedId ?? whatsAppUserId, ct, accountId);
             if (importOnly)
             {
                 // Historical and phone-sent messages must not enqueue support or trigger automated replies.
@@ -439,7 +485,7 @@ public sealed class WhatsAppLiveSupportService(
             }
             else conversation = await CreateConversationAsync(participant, previousConversationId, ct);
         }
-        var linkedStudentId = await FindStudentAsync(phone, ct);
+        var linkedStudentId = identity.Phone is null ? null : await FindStudentAsync(phone, ct);
         if (linkedStudentId.HasValue) conversation.LinkedStudentUserId = linkedStudentId;
         binding = new LiveSupportWhatsAppBinding
         {
@@ -447,6 +493,7 @@ public sealed class WhatsAppLiveSupportService(
             AccountId = accountId,
             GuestSessionId = guest.Id,
             WhatsAppUserId = whatsAppUserId,
+            BusinessScopedUserId = scopedId,
             PhoneNumber = phone,
             DisplayName = displayName,
             LastInboundAt = providerTimestamp,
@@ -488,7 +535,7 @@ public sealed class WhatsAppLiveSupportService(
         await (from binding in db.LiveSupportWhatsAppBindings.AsNoTracking()
                join conversation in db.LiveSupportConversations.AsNoTracking()
                    on binding.ConversationId equals conversation.Id
-               where binding.WhatsAppUserId == whatsAppUserId && binding.AccountId == accountId &&
+               where (binding.WhatsAppUserId == whatsAppUserId || binding.BusinessScopedUserId == whatsAppUserId) && binding.AccountId == accountId &&
                    (conversation.Status == LiveSupportConversationStatus.Closed || conversation.Status == LiveSupportConversationStatus.Abandoned)
                orderby (conversation.ClosedAt ?? conversation.CreatedAt) descending, conversation.Id descending
                select (Guid?)conversation.Id)
@@ -893,8 +940,6 @@ public sealed class WhatsAppLiveSupportService(
             ? array.EnumerateArray().Select(item => item.Clone()).ToArray()
             : [];
     private static string? Text(JsonElement value, string property) => value.ValueKind == JsonValueKind.Object && value.TryGetProperty(property, out var text) && text.ValueKind == JsonValueKind.String ? text.GetString() : null;
-    private static string ContactName(JsonElement envelope, string fallback) => Array(envelope, "contacts").FirstOrDefault() is var contact && contact.ValueKind == JsonValueKind.Object && contact.TryGetProperty("profile", out var profile) ? Text(profile, "name") ?? fallback : fallback;
-    private static string NormalizePhone(string phone) => phone.StartsWith("20", StringComparison.Ordinal) && phone.Length == 12 ? $"0{phone[2..]}" : phone;
     private static string RandomHash() => Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
     private static string Hash(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value))).ToLowerInvariant();
 

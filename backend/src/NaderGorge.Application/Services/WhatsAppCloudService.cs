@@ -3,6 +3,7 @@ using NaderGorge.Application.Common;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 
@@ -92,6 +93,7 @@ public sealed class WhatsAppCloudService
             users.TryGetProperty(blocked ? "added_users" : "removed_users", out var changed) &&
             changed.ValueKind == JsonValueKind.Array && changed.EnumerateArray().Any(user =>
                 user.TryGetProperty("wa_id", out var id) && id.GetString() == phone ||
+                user.TryGetProperty("user_id", out var scopedId) && scopedId.GetString() == phone ||
                 user.TryGetProperty("input", out var input) && input.GetString()?.TrimStart('+') == phone);
         if (!accepted) throw Failure("WHATSAPP_BLOCK_NOT_CONFIRMED", 409);
     }
@@ -520,7 +522,7 @@ public sealed class WhatsAppCloudService
         if (string.IsNullOrWhiteSpace(accessToken) || string.IsNullOrWhiteSpace(phoneNumberId))
             return NotConfigured(recipient);
         using var request = AuthorizedRequest(HttpMethod.Post, GraphUrl(phoneNumberId, "messages"), accessToken);
-        request.Content = JsonContent.Create(payload);
+        request.Content = MessageContent(payload, recipient);
         return await SendMetaRequestAsync(
             new MetaRequest(request, recipient, "WhatsApp message send failed.", ParseMessageId),
             cancellationToken);
@@ -622,7 +624,7 @@ public sealed class WhatsAppCloudService
         }
 
         var recipient = NormalizeRecipient(request.RecipientPhoneNumber);
-        if (string.IsNullOrWhiteSpace(recipient) || recipient.Length < 10)
+        if (string.IsNullOrWhiteSpace(recipient) || (recipient.Length < 10 && !WhatsAppAddress.IsBusinessScoped(recipient)))
         {
             return new SendTestMessageResult(
                 false,
@@ -651,7 +653,7 @@ public sealed class WhatsAppCloudService
 
         using var httpRequest = new HttpRequestMessage(HttpMethod.Post, url);
         httpRequest.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
-        httpRequest.Content = JsonContent.Create(payload);
+        httpRequest.Content = MessageContent(payload, recipient);
 
         try
         {
@@ -783,19 +785,15 @@ public sealed class WhatsAppCloudService
     }
 
     private static string NormalizeRecipient(string value)
+        => WhatsAppAddress.Normalize(value ?? string.Empty);
+
+    private static JsonContent MessageContent(object payload, string recipient)
     {
-        var digits = new string((value ?? string.Empty).Where(char.IsDigit).ToArray());
-        if (digits.StartsWith("00", StringComparison.Ordinal))
-        {
-            digits = digits[2..];
-        }
-
-        if (digits.StartsWith("01", StringComparison.Ordinal) && digits.Length == 11)
-        {
-            return $"20{digits[1..]}";
-        }
-
-        return digits;
+        if (!WhatsAppAddress.IsBusinessScoped(recipient)) return JsonContent.Create(payload);
+        var message = JsonSerializer.SerializeToNode(payload)!.AsObject();
+        message.Remove("to");
+        message["recipient"] = recipient;
+        return JsonContent.Create(message);
     }
 
     private static string RequiredText(JsonElement value, string property)

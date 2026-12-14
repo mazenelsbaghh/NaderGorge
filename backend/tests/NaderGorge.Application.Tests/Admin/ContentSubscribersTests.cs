@@ -15,7 +15,7 @@ public sealed class ContentSubscribersTests
     [InlineData("term", 15)]
     [InlineData("section", 1)]
     [InlineData("lesson", 1)]
-    public async Task SubscribersUnderChildLevels_AppearInParentListAndExportWithoutDuplicates(
+    public async Task SubscribersUnderChildLevels_AppearInParentList_ButExportContainsOnlyTheSelectedSubscriptionLevel(
         string contentType, int expectedCount)
     {
         // September 2026 regression: package summary showed 15 term buyers, but its list was empty.
@@ -78,9 +78,11 @@ public sealed class ContentSubscribersTests
         Assert.Equal("Lesson", manualLesson.PurchaseType);
         Assert.Equal("Direct", manualLesson.PurchaseMethod);
         Assert.All(response.Data.Items.Where(row => row.StudentId != students[0].Id), row => Assert.Equal("Balance", row.PurchaseMethod));
-        Assert.Equal(expectedCount + 1, csv.Split('\n', StringSplitOptions.RemoveEmptyEntries).Length);
+        var exportedCount = contentType is "package" or "section" ? 0 : expectedCount;
+        Assert.Equal(exportedCount + 1, csv.Split('\n', StringSplitOptions.RemoveEmptyEntries).Length);
         Assert.DoesNotContain("Excluded Student", csv);
-        Assert.Contains(",حصة,مباشر / غير مصنف,", csv);
+        if (contentType == "lesson") Assert.Contains(",حصة,مباشر / غير مصنف,", csv);
+        else Assert.DoesNotContain(",حصة,مباشر / غير مصنف,", csv);
 
         var searched = await handler.Handle(new GetContentSubscribersQuery(contentType, contentId, Search: "Buyer 00"), CancellationToken.None);
         Assert.Equal(students[0].Id, Assert.Single(searched.Data!.Items).StudentId);
@@ -183,7 +185,7 @@ public sealed class ContentSubscribersTests
         var csvLines = Encoding.UTF8.GetString(csv).TrimStart('\uFEFF').Split('\n', StringSplitOptions.RemoveEmptyEntries);
         Assert.Equal(2, csvLines.Length);
         Assert.Contains("مباشر / غير مصنف", csvLines[1]);
-        Assert.EndsWith(",نشط", csvLines[1].TrimEnd('\r'));
+        Assert.Equal("نشط", csvLines[1].Split(',')[14]);
         Assert.DoesNotContain("Cancelled Student", csvLines[1]);
     }
 

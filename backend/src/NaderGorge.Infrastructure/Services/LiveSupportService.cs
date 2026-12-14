@@ -1551,7 +1551,7 @@ public sealed class LiveSupportService(
             throw new LiveSupportException(LiveSupportErrorCodes.Forbidden, "سجل واتساب متاح من المحادثة المفتوحة الحالية فقط.");
         return await _db.LiveSupportWhatsAppBindings.AsNoTracking()
             .Where(binding => binding.ConversationId == conversationId)
-            .Select(binding => binding.WhatsAppUserId)
+            .Select(binding => binding.BusinessScopedUserId ?? binding.WhatsAppUserId)
             .SingleOrDefaultAsync(ct)
             ?? throw new LiveSupportException("NOT_FOUND", "محادثة واتساب غير موجودة.");
     }
@@ -1564,7 +1564,7 @@ public sealed class LiveSupportService(
         (from binding in _db.LiveSupportWhatsAppBindings.AsNoTracking()
          join conversation in _db.LiveSupportConversations.AsNoTracking()
              on binding.ConversationId equals conversation.Id
-         where binding.WhatsAppUserId == whatsAppUserId &&
+         where (binding.WhatsAppUserId == whatsAppUserId || binding.BusinessScopedUserId == whatsAppUserId) &&
              binding.AccountId == _db.LiveSupportWhatsAppBindings.Where(current => current.ConversationId == currentConversationId).Select(current => current.AccountId).Single() &&
              (includeActiveConversations ||
               conversation.Id == currentConversationId ||
@@ -1675,7 +1675,9 @@ public sealed class LiveSupportService(
             .Select(user => new { user.Id, user.PhoneNumber }).ToListAsync(ct);
         var normalizedPhones = studentPhones.Where(user => !string.IsNullOrWhiteSpace(user.PhoneNumber))
             .ToDictionary(user => user.Id, user => LiveSupportBlockPolicy.NormalizePhone(user.PhoneNumber!));
-        var phones = whatsAppBindings.Values.Select(binding => binding.WhatsAppUserId).Concat(normalizedPhones.Values).Distinct().ToArray();
+        var phones = whatsAppBindings.Values.SelectMany(binding => new[] { binding.WhatsAppUserId, binding.BusinessScopedUserId,
+                string.IsNullOrWhiteSpace(binding.PhoneNumber) ? null : LiveSupportBlockPolicy.NormalizePhone(binding.PhoneNumber) })
+            .Where(address => address != null).Concat(normalizedPhones.Values).Distinct().ToArray();
         var supportBlocks = await _db.LiveSupportContactBlocks.AsNoTracking().Where(block => block.UnblockedAt == null &&
             (block.StudentUserId != null && studentIds.Contains(block.StudentUserId) ||
              block.GuestSessionId != null && guestIds.Contains(block.GuestSessionId) ||
@@ -1703,7 +1705,8 @@ public sealed class LiveSupportService(
             var supportBlock = supportBlocks.FirstOrDefault(block =>
                 block.StudentUserId != null && block.StudentUserId == (c.StudentUserId ?? c.LinkedStudentUserId) ||
                 block.GuestSessionId != null && block.GuestSessionId == c.GuestSessionId ||
-                block.PhoneNumber != null && (block.PhoneNumber == whatsAppBinding?.WhatsAppUserId ||
+                block.PhoneNumber != null && (block.PhoneNumber == whatsAppBinding?.WhatsAppUserId || block.PhoneNumber == whatsAppBinding?.BusinessScopedUserId ||
+                    (whatsAppBinding != null && !string.IsNullOrWhiteSpace(whatsAppBinding.PhoneNumber) && block.PhoneNumber == LiveSupportBlockPolicy.NormalizePhone(whatsAppBinding.PhoneNumber)) ||
                     (c.StudentUserId ?? c.LinkedStudentUserId) is Guid participantId && block.PhoneNumber == normalizedPhones.GetValueOrDefault(participantId)));
             var channel = messengerBinding is not null
                 ? "Messenger"

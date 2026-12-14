@@ -47,14 +47,16 @@ public sealed class LiveSupportBlockingService(IAppDbContext db, ILiveSupportEve
         var binding = await db.LiveSupportWhatsAppBindings.AsNoTracking()
             .SingleOrDefaultAsync(item => item.ConversationId == conversationId, ct);
         var studentId = conversation.StudentUserId ?? conversation.LinkedStudentUserId;
-        var phone = binding?.WhatsAppUserId;
+        var localPhone = binding?.PhoneNumber;
+        var scopedId = binding?.BusinessScopedUserId;
+        var phone = !string.IsNullOrWhiteSpace(localPhone)
+            ? LiveSupportBlockPolicy.NormalizePhone(localPhone) : scopedId ?? binding?.WhatsAppUserId;
         if (phone is null && studentId.HasValue)
         {
             var registeredPhone = await db.Users.Where(user => user.Id == studentId).Select(user => user.PhoneNumber).SingleOrDefaultAsync(ct);
             if (!string.IsNullOrWhiteSpace(registeredPhone)) phone = LiveSupportBlockPolicy.NormalizePhone(registeredPhone);
         }
-        var blocks = await LiveSupportBlockPolicy.ForParticipant(db, studentId,
-            conversation.GuestSessionId, phone).ToListAsync(ct);
+        var blocks = await (await LiveSupportBlockPolicy.ForConversationAsync(db, conversation, ct)).ToListAsync(ct);
         if (phone is not null && await db.LiveSupportBlockDeliveries.AnyAsync(item => item.PhoneNumber == phone && item.Status == "Processing", ct))
             throw new LiveSupportException("VERSION_CONFLICT", "تنفيذ حظر واتساب جارٍ. حاول مجددًا بعد لحظات.");
         if (request.Blocked && blocks.Count > 0)
@@ -72,7 +74,9 @@ public sealed class LiveSupportBlockingService(IAppDbContext db, ILiveSupportEve
             if (phone is not null)
             {
                 var accountIds = await db.LiveSupportWhatsAppBindings.AsNoTracking()
-                    .Where(item => item.WhatsAppUserId == phone)
+                    .Where(item => item.WhatsAppUserId == phone ||
+                        (scopedId != null && item.BusinessScopedUserId == scopedId) ||
+                        (localPhone != null && localPhone != "" && item.PhoneNumber == localPhone))
                     .Select(item => item.AccountId).Distinct().ToListAsync(ct);
                 foreach (var accountId in accountIds)
                     db.LiveSupportBlockDeliveries.Add(new LiveSupportBlockDelivery
@@ -137,7 +141,10 @@ public sealed class LiveSupportBlockingService(IAppDbContext db, ILiveSupportEve
             (block.StudentUserId != null && (conversation.StudentUserId == block.StudentUserId || conversation.LinkedStudentUserId == block.StudentUserId) ||
              block.GuestSessionId != null && conversation.GuestSessionId == block.GuestSessionId ||
              block.PhoneNumber != null && db.LiveSupportWhatsAppBindings.Any(binding =>
-                 binding.ConversationId == conversation.Id && binding.WhatsAppUserId == block.PhoneNumber))).ToListAsync(ct);
+                 binding.ConversationId == conversation.Id &&
+                    (binding.WhatsAppUserId == block.PhoneNumber || binding.BusinessScopedUserId == block.PhoneNumber ||
+                     binding.PhoneNumber == block.PhoneNumber ||
+                     (binding.PhoneNumber.StartsWith("01") && "20" + binding.PhoneNumber.Substring(1) == block.PhoneNumber))))).ToListAsync(ct);
         var ids = conversations.Select(conversation => conversation.Id).ToArray();
         var now = DateTime.UtcNow;
         foreach (var assignment in await db.LiveSupportAssignments.Where(item => ids.Contains(item.ConversationId) && item.EndedAt == null).ToListAsync(ct))
