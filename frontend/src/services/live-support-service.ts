@@ -457,11 +457,23 @@ export interface LiveSupportStudentSupportHistory {
   lastEventType?: string | null;
   activities: Array<{ at: string; type: string }>;
 }
-export type LiveSupportStudentContextSectionKey = 'basic' | 'metrics' | 'study' | 'devices' | 'notes' | 'crm';
+export interface LiveSupportActivePackage {
+  id: string;
+  packageId: string;
+  packageName: string;
+  teacherName: string;
+  subjectName: string;
+  grantType: 'Package' | 'Term' | 'Month' | 'Lesson' | 'Video';
+  targetName: string;
+  grantedAt: string;
+  expiresAt: string | null;
+}
+export type LiveSupportStudentContextSectionKey = 'basic' | 'metrics' | 'study' | 'packages' | 'devices' | 'notes' | 'crm';
 export interface LiveSupportStudentContextSections {
   basic: Pick<LiveSupportStudentContext, 'fullName' | 'phoneNumber' | 'isActive' | 'studentCode' | 'governorate' | 'schoolName' | 'educationStage' | 'gradeLevel'>;
   metrics: { balance: number; points: number; examAttempts: number; devicesCount: number };
   study: { activeGrants: number; watchEvents: number; homeworkSubmissions: number };
+  packages: { packages: LiveSupportActivePackage[] };
   devices: Pick<LiveSupportStudentContext, 'devices'>;
   notes: Pick<LiveSupportStudentContext, 'notes'>;
   crm: { status?: string; priority?: string };
@@ -978,8 +990,8 @@ export const liveSupportService = {
   getStudentContext: (conversationId: string) =>
     apiClient.get<ApiResponse<LiveSupportStudentContext>>(`/live-support/staff/conversations/${conversationId}/student-context`).then((response) => response.data.data),
 
-  getStudentContextSection: <K extends LiveSupportStudentContextSectionKey>(conversationId: string, section: K) =>
-    apiClient.get<ApiResponse<{ section: K; data: LiveSupportStudentContextSections[K] }>>(`/live-support/staff/conversations/${conversationId}/student-context/${section}`).then((response) => response.data.data.data),
+  getStudentContextSection: <K extends LiveSupportStudentContextSectionKey>(conversationId: string, section: K, signal?: AbortSignal) =>
+    apiClient.get<ApiResponse<{ section: K; data: LiveSupportStudentContextSections[K] }>>(`/live-support/staff/conversations/${conversationId}/student-context/${section}`, { signal }).then((response) => response.data.data.data),
 
   getStudentSupportHistory: (conversationId: string, signal?: AbortSignal) =>
     apiClient.get<ApiResponse<LiveSupportStudentSupportHistory[]>>(`/live-support/staff/conversations/${conversationId}/student-history`, { signal }).then((response) => response.data.data),

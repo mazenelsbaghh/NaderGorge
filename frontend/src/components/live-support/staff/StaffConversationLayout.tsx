@@ -3,18 +3,14 @@
 import { useState, useEffect, type ReactNode } from 'react';
 import { ChevronRight, Info, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, Users } from 'lucide-react';
 
-export function StaffConversationLayout({ queue, workspace, context, workspaceFocusRequest }: { queue: ReactNode; workspace: ReactNode; context?: ReactNode; workspaceFocusRequest: number }) {
+export function StaffConversationLayout({ queue, workspace, context, conversationId, workspaceFocusRequest }: { queue: ReactNode; workspace: ReactNode; context?: ReactNode; conversationId?: string; workspaceFocusRequest: number }) {
   const [mobileView, setMobileView] = useState<'queue' | 'workspace' | 'context'>('queue');
   const [queueVisible, setQueueVisible] = useState(true);
   const [contextVisible, setContextVisible] = useState(true);
 
   useEffect(() => {
-    if (!context) {
-      setMobileView('queue');
-    } else if (mobileView === 'queue') {
-      setMobileView('workspace');
-    }
-  }, [context, mobileView]);
+    setMobileView(conversationId ? 'workspace' : 'queue');
+  }, [conversationId]);
 
   useEffect(() => {
     if (workspaceFocusRequest) setMobileView('workspace');

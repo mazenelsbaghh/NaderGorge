@@ -11,6 +11,7 @@ import { studentActionFields } from './student-action-definitions';
 import { createClientId } from '@/lib/client-id';
 import { StudentCoursePurchaseForm } from './StudentCoursePurchaseForm';
 import { StudentCourseGiftForm } from './StudentCourseGiftForm';
+import { StudentActivePackages } from './StudentActivePackages';
 
 type FieldValue = string | number | boolean;
 type VideoOption = { id: string; lessonId: string; teacher: string; subject: string; packageName: string; term: string; course: string; lesson: string; title: string; watchCount: number; maxWatchCount: number };
@@ -52,6 +53,7 @@ export function StudentActionsPanel({
   const [draftLoading, setDraftLoading] = useState(false);
   const [studentContext, setStudentContext] = useState<StudentActionContext>();
   const [studentContextError, setStudentContextError] = useState('');
+  const [packagesRefreshVersion, setPackagesRefreshVersion] = useState(0);
   const [videoSelection, setVideoSelection] = useState<VideoSelection>(emptyVideoSelection);
   
   const available = useMemo(
@@ -144,6 +146,7 @@ export function StudentActionsPanel({
   }
 
   function completeCourseAction(message: string) {
+    setPackagesRefreshVersion(current => current + 1);
     setSelected(undefined);
     setCompletionMessage(message);
     void loadStudentContext();
@@ -226,6 +229,7 @@ export function StudentActionsPanel({
       );
       setConfirming(false);
       setSelected(undefined);
+      setPackagesRefreshVersion(current => current + 1);
       onCompleted();
     } catch (cause) {
       const errors = (cause as { response?: { data?: { errors?: string[] } } }).response?.data?.errors;
@@ -259,6 +263,7 @@ export function StudentActionsPanel({
 
   return (
     <section className="rounded-2xl border border-slate-200 bg-white p-3">
+      {hasStudent && <StudentActivePackages conversationId={conversationId} refreshVersion={packagesRefreshVersion} />}
       <h3 className="font-bold text-slate-900">إجراءات الطالب</h3>
       <p className="mt-1 text-xs text-slate-500">
         كل إجراء يحتاج تأكيدًا ويُسجل باسمك ووقت تنفيذه.

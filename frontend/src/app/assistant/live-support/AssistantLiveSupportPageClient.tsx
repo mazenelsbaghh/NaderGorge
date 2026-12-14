@@ -500,6 +500,7 @@ export default function AssistantLiveSupportPageClient() {
       </div>
       {!bootstrap.isCheckedIn && <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm font-medium text-amber-900">سجّل الحضور أولًا حتى تستقبل محادثات جديدة.</div>}
       <StaffConversationLayout
+        conversationId={selected?.id}
         workspaceFocusRequest={replyFocusRequest}
         queue={
           <ConversationQueueList

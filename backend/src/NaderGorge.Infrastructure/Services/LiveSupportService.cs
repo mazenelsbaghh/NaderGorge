@@ -946,6 +946,7 @@ public sealed class LiveSupportService(
             "basic" => await GetBasicStudentSectionAsync(studentId, ct),
             "metrics" => await GetStudentMetricsSectionAsync(studentId, ct),
             "study" => await GetStudentStudySectionAsync(studentId, ct),
+            "packages" => await new LiveSupportStudentPackagesReader(_db).ReadAsync(studentId, ct),
             "devices" => await GetStudentDevicesSectionAsync(studentId, ct),
             "notes" => await GetStudentNotesSectionAsync(studentId, ct),
             "crm" => await GetStudentCrmSectionAsync(studentId, ct),

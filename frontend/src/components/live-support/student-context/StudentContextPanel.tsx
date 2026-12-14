@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { Search, UserRound, Wallet, MonitorSmartphone, BookOpenCheck, Trophy, StickyNote, ChevronDown, ChevronUp, AlertCircle, RefreshCw, History, MessageSquareText } from 'lucide-react';
+import { Search, UserRound, Wallet, MonitorSmartphone, BookOpenCheck, Trophy, StickyNote, ChevronDown, ChevronUp, AlertCircle, RefreshCw, History, MessageSquareText, ArrowUpLeft } from 'lucide-react';
 import { liveSupportService, type LiveSupportConversation, type LiveSupportMessage, type LiveSupportStudentContextSectionKey, type LiveSupportStudentContextSections, type LiveSupportStudentSearchResult, type LiveSupportStudentSupportHistory } from '@/services/live-support-service';
 import { StudentActionsPanel } from './StudentActionsPanel';
 import { getEducationStageLabel, getGradeLevelLabel } from '@/lib/academic-labels';
@@ -326,6 +326,12 @@ export function StudentContextPanel({ conversation, onConversationChange, onActi
         hasStudent
         onCompleted={() => { refreshExpandedSections(); onActionCompleted(); }}
       />
+      <a href={`/assistant/students/${encodeURIComponent(conversation.linkedStudentUserId)}`} target="_blank" rel="noopener noreferrer"
+        aria-label="ملف الطالب (يفتح في تبويب جديد)"
+        className="flex min-h-11 items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm font-bold text-slate-900 transition-colors hover:border-teal-700 hover:text-teal-800 focus-visible:outline-2 focus-visible:outline-teal-700">
+        ملف الطالب
+        <ArrowUpLeft size={18} aria-hidden="true" />
+      </a>
       <LinkChangeDialog request={linkRequest} reason={linkReason} error={error} pending={linkPending} onReasonChange={(reason) => { setLinkReason(reason); setError(''); }} onClose={() => !linkPending && setLinkRequest(null)} onConfirm={() => void confirmLinkChange()} />
     </aside>
   );
