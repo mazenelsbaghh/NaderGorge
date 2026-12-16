@@ -421,3 +421,48 @@ def test_dry_run_never_constructs_transport_or_attempts_ssh(
     assert value["sshAttempted"] is False
     assert constructed is False
     assert not (tmp_path / "gate.json").exists()
+
+
+def readiness_probe(tmp_path: Path, *, healthy_after: int | None, state: str, timeout: int = 3, http_status: str = '200'):
+    import os
+    bin_dir = tmp_path / 'bin'
+    bin_dir.mkdir()
+    counter = tmp_path / 'attempts'
+    curl = bin_dir / 'curl'
+    curl.write_text('#!/bin/sh\n' +
+        'count=$(cat "$PROBE_COUNTER" 2>/dev/null || echo 0)\n' +
+        'count=$((count + 1)); echo "$count" > "$PROBE_COUNTER"\n' +
+        'test "$PROBE_HEALTHY_AFTER" != never && test "$count" -ge "$PROBE_HEALTHY_AFTER" || exit 22\n' +
+        'printf "%s" "$PROBE_HTTP_STATUS"\n')
+    sudo = bin_dir / 'sudo'
+    sudo.write_text('#!/bin/sh\nprintf "%s\\n" "$PROBE_STATE"\n')
+    curl.chmod(0o755); sudo.chmod(0o755)
+    env = {**os.environ, 'PATH': str(bin_dir) + ':' + os.environ['PATH'],
+        'PROBE_COUNTER': str(counter), 'PROBE_HEALTHY_AFTER': str(healthy_after) if healthy_after else 'never', 'PROBE_STATE': state, 'PROBE_HTTP_STATUS': http_status}
+    script = 'set -eu\nsmoke_name=synthetic-smoke\nheaders=/dev/null\nbody=/dev/null\n' + runner.backend_readiness_probe_script(timeout) + '\ntest "$smoke_ready" = true\n'
+    result = subprocess.run(['bash'], input=script, text=True, env=env, capture_output=True, timeout=8)
+    return result, int(counter.read_text())
+
+
+def test_readiness_waits_for_delayed_http_success_instead_of_accepting_a_running_process(tmp_path):
+    result, attempts = readiness_probe(tmp_path, healthy_after=2, state='running')
+    assert result.returncode == 0
+    assert attempts == 2
+
+
+def test_readiness_fails_immediately_when_the_container_has_exited(tmp_path):
+    result, attempts = readiness_probe(tmp_path, healthy_after=None, state='exited')
+    assert result.returncode != 0
+    assert attempts == 1
+
+
+def test_readiness_times_out_without_http_success_even_when_container_is_running(tmp_path):
+    result, attempts = readiness_probe(tmp_path, healthy_after=None, state='running', timeout=1)
+    assert result.returncode != 0
+    assert 1 <= attempts <= 2
+
+
+def test_readiness_does_not_accept_a_redirect_as_database_readiness(tmp_path):
+    result, attempts = readiness_probe(tmp_path, healthy_after=1, state='running', timeout=1, http_status='302')
+    assert result.returncode != 0
+    assert attempts >= 1

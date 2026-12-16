@@ -508,6 +508,27 @@ DROP SCHEMA massar_gate_funding CASCADE;
 """
 
 
+def backend_readiness_probe_script(timeout_seconds: int = 300) -> str:
+    """Wait for real HTTP readiness, stopping early if the image has exited."""
+    if not 1 <= timeout_seconds <= 300:
+        raise ValueError("Readiness timeout must be between 1 and 300 seconds")
+    return rf"""
+smoke_ready=false
+readiness_deadline=$((SECONDS + {timeout_seconds}))
+while (( SECONDS < readiness_deadline )); do
+  if http_status="$(curl --fail --silent --show-error --max-time 3 \
+    --write-out '%{{http_code}}' -D "$headers" -o "$body" \
+    http://127.0.0.1:5245/api/health/ready)" && [[ "$http_status" =~ ^2[0-9][0-9]$ ]]; then
+    smoke_ready=true
+    break
+  fi
+  smoke_state="$(sudo docker inspect --format '{{{{.State.Status}}}}' "$smoke_name" 2>/dev/null || true)"
+  case "$smoke_state" in exited|dead|removing) break ;; esac
+  sleep 1
+done
+"""
+
+
 def remote_producer_script(
     *,
     operation_id: str,
@@ -1027,23 +1048,13 @@ sudo docker run --pull=never -d --name "$smoke_name" --network host \
    export ConnectionStrings__DefaultConnection="Host=127.0.0.1;Port=6544;Database=massar_platform;Username=massar_app;Password=$(cat /run/secrets/pgapp)";
    exec dotnet NaderGorge.API.dll' >/dev/null
 smoke_created=true
-smoke_ready=false
 headers="$restore_root/nminus1.headers"
 body="$restore_root/nminus1.body"
-for _attempt in $(seq 1 120); do
-  if curl --fail --silent --show-error --max-time 3 \
-    -D "$headers" -o "$body" \
-    http://127.0.0.1:5245/api/health/ready; then
-    # Readiness contracts predate release identity fields. The container was
-    # already bound above to the exact reviewed backend digest; HTTP 2xx from
-    # its readiness endpoint proves that image can use the migrated database.
-    smoke_ready=true
-    break
-  fi
-  sleep 1
-done
+# A live process is not readiness; only the exact image's HTTP 2xx passes.
+{backend_readiness_probe_script()}
 if [[ "$smoke_ready" != true ]]; then
   printf 'N-1 backend readiness failed; bounded container diagnostics follow\n' >&2
+  sudo docker inspect --format 'N_MINUS_ONE_STATE status={{{{.State.Status}}}} exit={{{{.State.ExitCode}}}} oom={{{{.State.OOMKilled}}}}' "$smoke_name" >&2 || true
   printf '%s\n' '--- readiness headers ---' >&2
   sed -n '1,40p' "$headers" >&2 || true
   printf '%s\n' '--- readiness body (first 500 bytes) ---' >&2
@@ -1182,7 +1193,7 @@ def prepare(
             if re.search(
                 r"(connection refused|failed to connect|permission denied|"
                 r"password authentication failed|database .* does not exist|"
-                r"n-1 backend readiness failed|\b(?:error|fail|crit):|"
+                r"n-1 backend readiness failed|N_MINUS_ONE_STATE|\b(?:error|fail|crit):|"
                 r"no frameworks were found|unhandled exception|pg_dump:|"
                 r"migration (?:count|set) exceeds|MASSAR_GATE_FAILURE|"
                 r"\b(?:fatal|blocked)\b)",
@@ -1191,7 +1202,7 @@ def prepare(
             )
         ]
         safe_detail = (
-            " | ".join(diagnostic[-8:]) if diagnostic else
+            " | ".join(list(dict.fromkeys(diagnostic))[-8:]) if diagnostic else
             detail[-1] if detail else
             "remote evidence production failed"
         )
