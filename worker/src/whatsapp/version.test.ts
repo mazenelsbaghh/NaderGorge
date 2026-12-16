@@ -20,3 +20,13 @@ for (const response of [
     await assert.rejects(currentWhatsAppVersion(), /Could not resolve the current WhatsApp Web version/);
   });
 }
+
+test('full history pairing advertises the supported web-browser sub-platform', async () => {
+  const { DEFAULT_CONNECTION_CONFIG, generateRegistrationNode, initAuthCreds, proto } = await import('@whiskeysockets/baileys');
+  const { whatsAppBrowser } = await import('./version.js');
+  const registration = generateRegistrationNode(initAuthCreds(), {
+    ...DEFAULT_CONNECTION_CONFIG, browser: whatsAppBrowser, syncFullHistory: true,
+  });
+  assert.equal(registration.webInfo?.webSubPlatform, proto.ClientPayload.WebInfo.WebSubPlatform.WEB_BROWSER);
+  assert.equal(proto.DeviceProps.decode(registration.devicePairingData!.deviceProps!).requireFullSync, true);
+});

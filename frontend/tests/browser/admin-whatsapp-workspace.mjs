@@ -22,6 +22,11 @@ async function prepare(page) {
       const id = path.includes('contact-a') ? 'a' : 'b';
       response = { items: [{ id, conversationId: `contact-${id}`, senderType: 'Guest', type: 'Text', content: `محتوى الرقم ${id}`, sentAt: '2026-12-16T10:00:00Z', externalDeliveryStatus: 'received' }] };
     }
+    if (request.method() === 'DELETE' && path.includes('/connections/whatsapp/')) {
+      writes.push(path);
+      const index = accounts.findIndex(account => path.endsWith('/' + account.id));
+      response = { ...accounts[index], status: 'Archived', isEnabled: false }; accounts.splice(index, 1);
+    }
     if (request.method() === 'POST') {
       writes.push(path);
       if (path.endsWith('/whatsapp/manual')) { response = { ...accountA, id: '74000000-0000-0000-0000-000000000003', name: request.postDataJSON().name, status: 'Created', phoneNumber: null }; accounts.push(response); }
@@ -31,7 +36,7 @@ async function prepare(page) {
     }
     await route.fulfill({ json: { success: true, data: response } });
   });
-  await page.goto('http://admin.lvh.me:8738/admin/whatsapp');
+  await page.goto(`${process.env.MASSAR_TEST_BASE_URL || 'http://admin.lvh.me:8738'}/admin/whatsapp`);
   await expect(page.getByRole('button', { name: /رقم الإدارة/ }).first()).toBeVisible();
   return writes;
 }
@@ -67,5 +72,27 @@ test('new shared monitor tab persists before QR pairing and can be connected', {
     await expect(page.getByRole('img', { name: 'رمز ربط رقم إضافي', exact: true })).toBeVisible();
     assert.equal(writes[0], '/api/live-support/connections/whatsapp/manual');
     assert.ok(writes[1].endsWith('/connect'));
+  } finally { await browser.close(); }
+});
+
+
+test('removing a shared tab asks once, hides it after reload, and leaves the other tab available', { timeout: 120000 }, async () => {
+  const browser = await chromium.launch({ channel: 'chrome' });
+  try {
+    const page = await browser.newPage(); const writes = await prepare(page);
+    await page.getByRole('button', { name: 'إزالة التاب', exact: true }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toContainText('سجل المحادثات والرسائل سيظل محفوظًا');
+    await dialog.getByRole('button', { name: 'إلغاء', exact: true }).click();
+    await expect(dialog).not.toBeVisible();
+    assert.deepEqual(writes, []);
+    await page.getByRole('button', { name: 'إزالة التاب', exact: true }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'إزالة التاب', exact: true }).click();
+    await expect(page.getByRole('button', { name: /رقم الإدارة/ }).first()).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /رقم السنتر/ }).first()).toBeVisible();
+    assert.deepEqual(writes, [`/api/live-support/connections/whatsapp/${accountA.id}`]);
+    await page.reload();
+    await expect(page.getByRole('button', { name: /رقم الإدارة/ }).first()).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /رقم السنتر/ }).first()).toBeVisible();
   } finally { await browser.close(); }
 });

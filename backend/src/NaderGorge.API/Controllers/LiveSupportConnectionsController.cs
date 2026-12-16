@@ -46,6 +46,11 @@ public sealed class LiveSupportConnectionsController(BaileysAccountService accou
     public Task<IActionResult> CreateManual(CreateWhatsAppAccountRequest request, CancellationToken ct) =>
         RespondAsync(() => accounts.CreateAsync(User.RequireUserId(), request.Name, ct, manualOnly: true));
 
+    [HttpDelete("whatsapp/{id:guid}")]
+    [Authorize(Roles = "Admin")]
+    public Task<IActionResult> Archive(Guid id, CancellationToken ct) =>
+        RespondAsync(() => accounts.ArchiveAsync(id, User.RequireUserId(), ct));
+
     [HttpGet("whatsapp/{id:guid}/chats")]
     [Authorize(Roles = "Admin")]
     public Task<IActionResult> Chats(Guid id, [FromQuery] string? search, [FromQuery] int page = 1, CancellationToken ct = default) =>

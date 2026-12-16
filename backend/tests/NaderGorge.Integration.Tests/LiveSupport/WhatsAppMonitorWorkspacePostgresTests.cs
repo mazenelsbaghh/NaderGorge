@@ -110,9 +110,62 @@ public sealed class WhatsAppMonitorWorkspacePostgresTests
     }
 
     [Fact]
+    public async Task Removing_a_tab_preserves_history_and_late_callbacks_cannot_restore_it()
+    {
+        await using var fixture = await PostgresAdminAIFixture.CreateAsync();
+        await using var db = fixture.CreateDbContext(); await db.Database.MigrateAsync();
+        var admin = new User { FullName = "أدمن الاختبار", PhoneNumber = "01011111111", PasswordHash = "test" };
+        var account = new NaderGorge.Domain.Entities.LiveSupport.LiveSupportWhatsAppAccount {
+            Name = "تاب قديم", InstanceName = "massar-support-test", CreatedByUserId = admin.Id, Status = "Disconnected", Version = 1 };
+        var guest = new LiveSupportGuestSession { DisplayName = "عميل اختبار", PhoneNumber = "01099999999",
+            SecurityStampHash = new string('a', 64), CreatedIpHash = new string('b', 64), ExpiresAt = DateTime.UtcNow.AddDays(1) };
+        var conversation = new LiveSupportConversation { GuestSessionId = guest.Id, ParticipantType = LiveSupportParticipantType.Guest,
+            Status = LiveSupportConversationStatus.Closed, Version = 1 };
+        var message = new LiveSupportMessage { ConversationId = conversation.Id, SenderType = LiveSupportSenderType.Guest,
+            Type = LiveSupportMessageType.Text, Content = "رسالة محفوظة", SentAt = DateTime.UtcNow,
+            SenderGuestSessionId = guest.Id, ClientMessageId = "archive-history-message" };
+        var binding = new LiveSupportWhatsAppBinding { AccountId = account.Id, ConversationId = conversation.Id,
+            GuestSessionId = guest.Id, WhatsAppUserId = "201099999999", PhoneNumber = "01099999999",
+            DisplayName = "عميل اختبار", LastInboundAt = DateTime.UtcNow, Version = 1 };
+        db.AddRange(admin, account, guest, conversation, message, binding); await db.SaveChangesAsync(); db.ChangeTracker.Clear();
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> {
+            ["Baileys:BaseUrl"] = "https://unused.test", ["Baileys:ApiKey"] = "test" }).Build();
+        var handler = new LogoutHandler();
+        var accounts = new BaileysAccountService(db, new BaileysWhatsAppClient(new HttpClient(handler), config));
+        await accounts.ArchiveAsync(account.Id, admin.Id, default);
+        await accounts.ArchiveAsync(account.Id, admin.Id, default);
+        Assert.Equal(1, handler.Logouts); Assert.Empty(await accounts.ListAsync(default));
+        Assert.Equal("رسالة محفوظة", (await db.LiveSupportMessages.SingleAsync()).Content);
+        Assert.Single(await db.LiveSupportConversations.ToListAsync());
+        Assert.Single(await db.LiveSupportWhatsAppBindings.Where(row => row.AccountId == account.Id).ToListAsync());
+        Assert.Single(await db.AuditLogs.Where(row => row.Action == "ArchiveWhatsAppAccount").ToListAsync());
+        var live = new LiveSupportService(db, new EnabledSettings());
+        var support = new WhatsAppLiveSupportService(db, live, new NoAttachments(),
+            new WhatsAppCloudService(new HttpClient(), config, NullLogger<WhatsAppCloudService>.Instance),
+            new LiveSupportEventWriter(db), config, new StubWhatsAppCampaignService());
+        await new BaileysWebhookService(db, support).ReceiveAsync(JsonSerializer.SerializeToElement(new {
+            sessionId = account.InstanceName, @event = "connection", data = new { state = "open" } }), default);
+        var archived = await db.LiveSupportWhatsAppAccounts.AsNoTracking().SingleAsync();
+        Assert.Equal("Archived", archived.Status); Assert.False(archived.IsEnabled);
+        Assert.Equal("NOT_FOUND", (await Assert.ThrowsAsync<LiveSupportException>(() => accounts.ConnectAsync(account.Id, default))).Code);
+        await accounts.CreateAsync(admin.Id, "تاب جديد", default, true);
+        Assert.Single(await accounts.ListAsync(default));
+    }
+
+    private sealed class LogoutHandler : HttpMessageHandler
+    {
+        public int Logouts { get; private set; }
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Assert.Equal(HttpMethod.Delete, request.Method); Logouts++;
+            return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent("{}") });
+        }
+    }
+
+    [Fact]
     public void Workspace_operations_require_admin_role_on_the_server()
     {
-        foreach (var method in new[] { nameof(LiveSupportConnectionsController.CreateManual), nameof(LiveSupportConnectionsController.Chats), nameof(LiveSupportConnectionsController.SendWhatsAppMessage) })
+        foreach (var method in new[] { nameof(LiveSupportConnectionsController.Archive), nameof(LiveSupportConnectionsController.CreateManual), nameof(LiveSupportConnectionsController.Chats), nameof(LiveSupportConnectionsController.SendWhatsAppMessage) })
             Assert.Contains(typeof(LiveSupportConnectionsController).GetMethod(method)!.GetCustomAttributes(typeof(AuthorizeAttribute), true).Cast<AuthorizeAttribute>(), rule => rule.Roles == "Admin");
     }
 

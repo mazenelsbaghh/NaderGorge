@@ -90,3 +90,36 @@ test('manual accounts import live inbound messages as history to suppress suppor
   });
   assert.equal((queued[0] as { history: boolean }).history, true);
 });
+
+for (const initialState of ['connecting', 'close']) {
+  test(`discarding an unpaired ${initialState} socket clears credentials without authenticated logout`, async () => {
+    const { BaileysSessions } = await import('./sessions.js');
+    const { BaileysStateStore } = await import('./store.js');
+    let authRows = 1; let ended = false;
+    const pool = { query: async (sql: string) => {
+      if (sql.startsWith('DELETE FROM live_support_baileys_auth')) authRows = 0;
+      return { rows: [] };
+    } } as never;
+    const sessions = new BaileysSessions(pool, new BaileysStateStore(pool, Buffer.alloc(32).toString('base64')));
+    sessions['sessions'].set('session-a', { accountId: 'support-a', state: initialState, stopped: false, retries: 0,
+      lastProgressAt: Date.now(), socket: { end: () => { ended = true; }, logout: async () => { throw new Error('Cannot logout an unpaired socket'); } },
+    } as never);
+    await sessions.logout('session-a');
+    assert.equal(ended, true); assert.equal(authRows, 0); assert.equal(sessions.state('session-a')?.instance.state, 'close');
+    sessions.close();
+  });
+}
+
+test('discarding a session absent after restart clears only that account credentials', async () => {
+  const { BaileysSessions } = await import('./sessions.js');
+  const { BaileysStateStore } = await import('./store.js');
+  const auth = new Set(['support-a', 'support-b']);
+  const pool = { query: async (sql: string, parameters: string[]) => {
+    if (sql.startsWith('SELECT')) return { rows: [{ Id: 'support-a' }] };
+    if (sql.startsWith('DELETE FROM live_support_baileys_auth')) auth.delete(parameters[0]!);
+    return { rows: [] };
+  } } as never;
+  const sessions = new BaileysSessions(pool, new BaileysStateStore(pool, Buffer.alloc(32).toString('base64')));
+  await sessions.logout('session-a'); await sessions.logout('session-a');
+  assert.deepEqual([...auth], ['support-b']); sessions.close();
+});

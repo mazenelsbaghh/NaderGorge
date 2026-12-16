@@ -4,6 +4,8 @@ using Microsoft.EntityFrameworkCore;
 using NaderGorge.Application.Features.LiveSupport.Dtos;
 using NaderGorge.Domain.Entities.LiveSupport;
 using NaderGorge.Domain.Interfaces;
+using NaderGorge.Domain.Entities;
+using System.Data;
 
 namespace NaderGorge.Infrastructure.Services;
 
@@ -13,7 +15,7 @@ public sealed record BaileysConnectionDto(BaileysAccountDto Account, string? QrD
 public sealed partial class BaileysAccountService(IAppDbContext db, BaileysWhatsAppClient client)
 {
     public async Task<IReadOnlyList<BaileysAccountDto>> ListAsync(CancellationToken ct, bool includeManualOnly = true) =>
-        await db.LiveSupportWhatsAppAccounts.AsNoTracking().Where(account => includeManualOnly || !account.ManualOnly).OrderBy(account => account.CreatedAt)
+        await db.LiveSupportWhatsAppAccounts.AsNoTracking().Where(account => account.Status != "Archived" && (includeManualOnly || !account.ManualOnly)).OrderBy(account => account.CreatedAt)
             .Select(account => new BaileysAccountDto(account.Id, account.Name, account.Status, account.PhoneNumber, account.IsEnabled, account.ManualOnly))
             .ToListAsync(ct);
 
@@ -65,12 +67,37 @@ public sealed partial class BaileysAccountService(IAppDbContext db, BaileysWhats
         return Map(await SaveStateAsync(account, false, ct));
     }
 
+    public async Task<BaileysAccountDto> ArchiveAsync(Guid id, Guid actor, CancellationToken ct)
+    {
+        var account = await db.LiveSupportWhatsAppAccounts.AsNoTracking().SingleOrDefaultAsync(row => row.Id == id, ct)
+            ?? throw new LiveSupportException("NOT_FOUND", "رقم واتساب غير موجود.");
+        if (account.Status == "Archived") return Map(account);
+        try { await client.LogoutAsync(account.InstanceName, ct); }
+        catch (LiveSupportException exception) when (exception.Code == "BAILEYS_INSTANCE_NOT_FOUND")
+        {
+            // A bridge restart may already have removed the session being archived.
+        }
+        await using var transaction = await db.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+        var changed = await db.LiveSupportWhatsAppAccounts.Where(row => row.Id == id && row.Status != "Archived")
+            .ExecuteUpdateAsync(update => update.SetProperty(row => row.Status, "Archived")
+                .SetProperty(row => row.IsEnabled, false).SetProperty(row => row.UpdatedAt, DateTime.UtcNow)
+                .SetProperty(row => row.Version, row => row.Version + 1), ct);
+        if (changed > 0)
+        {
+            db.AuditLogs.Add(new AuditLog { Action = "ArchiveWhatsAppAccount", EntityType = nameof(LiveSupportWhatsAppAccount),
+                EntityId = id, PerformedByUserId = actor, Reason = "إزالة التاب مع الاحتفاظ بسجل المحادثات" });
+            await db.SaveChangesAsync(ct);
+        }
+        await transaction.CommitAsync(ct);
+        return Map(await db.LiveSupportWhatsAppAccounts.AsNoTracking().SingleAsync(row => row.Id == id, ct));
+    }
+
     private async Task<LiveSupportWhatsAppAccount> SaveStateAsync(
         LiveSupportWhatsAppAccount observed, bool? enabled, CancellationToken ct)
     {
         // Webhooks may advance the connection while the bridge request is in flight.
         // Preserve their newer state; logout still explicitly disables the account.
-        await db.LiveSupportWhatsAppAccounts.Where(account => account.Id == observed.Id)
+        await db.LiveSupportWhatsAppAccounts.Where(account => account.Id == observed.Id && account.Status != "Archived")
             .ExecuteUpdateAsync(update => update
                 .SetProperty(account => account.Status, account =>
                     enabled == false || account.Version == observed.Version ? observed.Status : account.Status)
@@ -81,7 +108,7 @@ public sealed partial class BaileysAccountService(IAppDbContext db, BaileysWhats
     }
 
     private async Task<LiveSupportWhatsAppAccount> RequireAsync(Guid id, CancellationToken ct) =>
-        await db.LiveSupportWhatsAppAccounts.AsNoTracking().SingleOrDefaultAsync(account => account.Id == id, ct)
+        await db.LiveSupportWhatsAppAccounts.AsNoTracking().SingleOrDefaultAsync(account => account.Id == id && account.Status != "Archived", ct)
         ?? throw new LiveSupportException("NOT_FOUND", "رقم واتساب غير موجود.");
 
     private static BaileysAccountDto Map(LiveSupportWhatsAppAccount account) =>

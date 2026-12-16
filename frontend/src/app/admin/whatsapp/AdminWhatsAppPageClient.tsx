@@ -52,7 +52,9 @@ export default function AdminWhatsAppPageClient() {
       </div>
       {error && <p role="alert" className="text-sm text-[var(--admin-danger)]">{error}</p>}
       {loading ? <p role="status">جارٍ تحميل الأرقام…</p> : selected ?
-        <WhatsAppAccountWorkspace key={selected.id} account={selected} onUpdate={updateAccount} /> :
+        <WhatsAppAccountWorkspace key={selected.id} account={selected} onUpdate={updateAccount} onArchive={id => {
+          setAccounts(rows => rows.filter(row => row.id !== id)); setSelectedId(accounts.find(row => row.id !== id)?.id ?? '');
+        }} /> :
         <div className="rounded-2xl border border-dashed border-[var(--admin-border)] p-12 text-center"><MessageSquareText className="mx-auto mb-3" /><p>أضف أول رقم من «تاب جديد»، ثم امسح رمز الربط من موبايله.</p></div>}
       <p className="text-xs leading-6 text-[var(--admin-muted)]">تقدر تقرأ وترد يدويًا من الرقم المختار. تظهر المحادثات الفردية والرسائل القديمة التي يتيحها واتساب أثناء المزامنة؛ قد لا يتوفر السجل القديم كاملًا.</p>
     </section>

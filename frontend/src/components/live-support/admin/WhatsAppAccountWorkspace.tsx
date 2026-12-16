@@ -9,11 +9,12 @@ import { WhatsAppAccountThread } from './WhatsAppAccountThread';
 const buttonClass = 'min-h-11 rounded-xl border border-[var(--admin-border)] px-3 text-sm font-bold hover:bg-[var(--admin-hover)] disabled:opacity-50';
 const statusLabels: Record<string, string> = { Connected: 'متصل', Created: 'جاهز للربط', AwaitingQr: 'في انتظار مسح الرمز', Connecting: 'جارٍ الاتصال', Disconnected: 'غير متصل', NumberChanged: 'امسح الرمز من نفس الرقم السابق أو أضف تابًا جديدًا' };
 
-export function WhatsAppAccountWorkspace({ account, onUpdate }: { account: SupportWhatsAppAccount; onUpdate: (row: SupportWhatsAppAccount) => void }) {
+export function WhatsAppAccountWorkspace({ account, onUpdate, onArchive }: { account: SupportWhatsAppAccount; onUpdate: (row: SupportWhatsAppAccount) => void; onArchive: (id: string) => void }) {
   const [connection, setConnection] = useState<SupportWhatsAppConnection>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [disconnect, setDisconnect] = useState(false);
+  const [archive, setArchive] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
@@ -78,6 +79,7 @@ export function WhatsAppAccountWorkspace({ account, onUpdate }: { account: Suppo
         {account.status !== 'Connected' && <button type="button" className={buttonClass} disabled={busy} onClick={() => void operate(async () => applyConnection(await liveSupportService.connectWhatsAppAccount(account.id)))}>عرض رمز الربط</button>}
         <button type="button" className={buttonClass} disabled={busy} onClick={() => void operate(async () => applyConnection(await liveSupportService.getWhatsAppConnection(account.id)))}>تحديث الحالة</button>
         {account.isEnabled && account.status !== 'Created' && <button type="button" className={buttonClass} disabled={busy} onClick={() => setDisconnect(true)}>فصل الرقم</button>}
+        <button type="button" className={`${buttonClass} text-[var(--admin-danger)]`} disabled={busy} onClick={() => setArchive(true)}>إزالة التاب</button>
       </div>
     </header>
     {error && <p role="alert" className="p-4 text-sm text-[var(--admin-danger)]">{error}</p>}
@@ -100,5 +102,6 @@ export function WhatsAppAccountWorkspace({ account, onUpdate }: { account: Suppo
       {selected ? <WhatsAppAccountThread key={selected.conversationId} chat={selected} account={account} /> : <div className="grid place-items-center p-8 text-sm text-[var(--admin-muted)]">اختر محادثة لعرض الوارد والصادر.</div>}
     </div>
     <AdminConfirmationDialog open={disconnect} onClose={() => setDisconnect(false)} title="فصل رقم واتساب" consequence="سيتوقف تحديث هذا الرقم لكل حسابات الأدمن، وستحتاج لمسح رمز QR لإعادة ربطه. الرسائل المسجلة ستظل موجودة." confirmLabel="فصل الرقم" variant="danger" isConfirming={busy} onConfirm={() => operate(async () => { onUpdate(await liveSupportService.disconnectWhatsAppAccount(account.id)); setConnection(undefined); setDisconnect(false); })} />
+    <AdminConfirmationDialog open={archive} onClose={() => setArchive(false)} title="إزالة تاب واتساب" consequence="سيختفي التاب لكل حسابات الأدمن ويتوقف ربطه. سجل المحادثات والرسائل سيظل محفوظًا، ويمكنك إضافة رقم جديد." confirmLabel="إزالة التاب" variant="danger" isConfirming={busy} onConfirm={() => operate(async () => { await liveSupportService.archiveWhatsAppAccount(account.id); setConnection(undefined); onArchive(account.id); })} />
   </div>;
 }

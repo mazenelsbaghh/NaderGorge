@@ -12,7 +12,7 @@ public sealed class BaileysWebhookService(IAppDbContext db, WhatsAppLiveSupportS
     {
         var instance = BaileysWhatsAppClient.Text(payload, "sessionId");
         var account = await db.LiveSupportWhatsAppAccounts.SingleOrDefaultAsync(item => item.InstanceName == instance, ct);
-        if (account is null || !payload.TryGetProperty("data", out var data)) return;
+        if (account is null || account.Status == "Archived" || !payload.TryGetProperty("data", out var data)) return;
         var eventName = BaileysWhatsAppClient.Text(payload, "event");
         if (eventName == "connection")
         {

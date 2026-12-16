@@ -631,6 +631,7 @@ export const liveSupportService = {
   sendAdminWhatsAppMessage: (accountId: string, conversationId: string, clientMessageId: string, content: string) => apiClient.post<ApiResponse<{ message: LiveSupportMessage; replayed: boolean }>>(`/live-support/connections/whatsapp/${accountId}/chats/${conversationId}/messages`, { clientMessageId, content }).then(response => response.data.data),
   getWhatsAppChats: (id: string, search: string, page: number, signal?: AbortSignal) => apiClient.get<ApiResponse<WhatsAppWorkspaceChatPage>>(`/live-support/connections/whatsapp/${id}/chats`, { params: { search, page }, signal }).then(response => response.data.data),
   getWhatsAppAccounts: () => apiClient.get<ApiResponse<SupportWhatsAppAccount[]>>('/live-support/connections/whatsapp').then(response => response.data.data),
+  archiveWhatsAppAccount: (id: string) => apiClient.delete<ApiResponse<SupportWhatsAppAccount>>(`/live-support/connections/whatsapp/${id}`).then(response => response.data.data),
   createWhatsAppAccount: (name: string) => apiClient.post<ApiResponse<SupportWhatsAppAccount>>('/live-support/connections/whatsapp', { name }).then(response => response.data.data),
   connectWhatsAppAccount: (id: string) => apiClient.post<ApiResponse<SupportWhatsAppConnection>>(`/live-support/connections/whatsapp/${id}/connect`).then(response => response.data.data),
   refreshWhatsAppAccount: (id: string) => apiClient.post<ApiResponse<SupportWhatsAppAccount>>(`/live-support/connections/whatsapp/${id}/refresh`).then(response => response.data.data),

@@ -1,4 +1,6 @@
-import { fetchLatestWaWebVersion, type WAVersion } from '@whiskeysockets/baileys';
+import { Browsers, fetchLatestWaWebVersion, type WAVersion } from '@whiskeysockets/baileys';
+
+export const whatsAppBrowser = Browsers.ubuntu('Chrome');
 
 export async function currentWhatsAppVersion(): Promise<WAVersion> {
   const resolved = await fetchLatestWaWebVersion({ signal: AbortSignal.timeout(8_000) });

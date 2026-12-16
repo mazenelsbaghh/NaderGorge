@@ -1,9 +1,9 @@
-import makeWASocket, { Browsers, DisconnectReason, normalizeMessageContent, jidNormalizedUser, type WASocket, type WAMessage } from '@whiskeysockets/baileys';
+import makeWASocket, { DisconnectReason, normalizeMessageContent, jidNormalizedUser, type WASocket, type WAMessage } from '@whiskeysockets/baileys';
 import { pino } from 'pino';
 import QRCode from 'qrcode';
 import type { Pool } from 'pg';
 import { BaileysStateStore } from './store.js';
-import { currentWhatsAppVersion } from './version.js';
+import { currentWhatsAppVersion, whatsAppBrowser } from './version.js';
 
 const logger = pino({ level: 'silent' });
 type Session = { accountId: string; socket: WASocket; state: string; qr?: string; qrExpiresAt?: number; stopped: boolean; retries: number; lastProgressAt: number };
@@ -40,18 +40,19 @@ export class BaileysSessions {
   }
 
   private async open(sessionId: string): Promise<Session> {
-    const accounts = await this.pool.query<{ Id: string }>('SELECT "Id" FROM live_support_whatsapp_accounts WHERE "InstanceName"=$1', [sessionId]);
+    const accounts = await this.pool.query<{ Id: string }>('SELECT "Id" FROM live_support_whatsapp_accounts WHERE "InstanceName"=$1 AND "Status"<>\'Archived\'', [sessionId]);
     const account = accounts.rows[0];
     if (!account) throw new Error('Unknown account');
     const version = await currentWhatsAppVersion();
     const auth = await this.store.auth(account.Id);
     const socket = makeWASocket({ version, auth: auth.state, logger, markOnlineOnConnect: false,
-      syncFullHistory: true, browser: Browsers.macOS('Desktop'), emitOwnEvents: false,
+      syncFullHistory: true, browser: whatsAppBrowser, emitOwnEvents: false,
       shouldIgnoreJid: jid => jid.endsWith('@g.us') || jid.endsWith('@broadcast') || jid.endsWith('@newsletter') });
     const session: Session = { accountId: account.Id, socket, state: 'connecting', stopped: false,
       retries: this.sessions.get(sessionId)?.retries ?? 0, lastProgressAt: Date.now() };
     this.sessions.set(sessionId, session);
     socket.ev.process(async events => {
+      if (session.stopped) return;
       if (events['creds.update']) {
         try { await auth.saveCreds(); }
         catch (error) { this.recoverSession(sessionId, session, error, 'credentials'); return; }
@@ -169,11 +170,24 @@ export class BaileysSessions {
 
   async logout(sessionId: string): Promise<void> {
     this.clearReconnect(sessionId);
+    const pending = this.starting.get(sessionId);
+    if (pending) {
+      try { await pending; }
+      catch (error) { this.logFailure('cancel-pairing', error); }
+      this.clearReconnect(sessionId);
+    }
     const session = this.sessions.get(sessionId);
-    if (!session) throw new Error('Unknown session');
+    if (!session) {
+      const account = await this.pool.query<{ Id: string }>('SELECT "Id" FROM live_support_whatsapp_accounts WHERE "InstanceName"=$1', [sessionId]);
+      if (account.rows[0]) await this.store.clear(account.rows[0].Id);
+      return;
+    }
     if (session.stopped && session.state === 'close') return;
     session.stopped = true;
-    try { await session.socket.logout(); }
+    try {
+      if (session.state === 'open') await session.socket.logout();
+      else session.socket.end(new Error('Pairing cancelled'));
+    }
     catch (error) { session.stopped = false; throw error; }
     await this.store.clear(session.accountId);
     session.state = 'close';
