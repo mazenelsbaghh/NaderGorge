@@ -84,9 +84,10 @@ public sealed partial class StudentLedgerExportService : IStudentLedgerExportSer
              (grant.GrantType == CodeType.Video && grant.VideoTypeId.HasValue &&
               (grant.AccessCode == null || grant.AccessCode.CodeGroup.TeacherId == null || grant.AccessCode.CodeGroup.TeacherId == teacherId) &&
               _db.LessonVideos.Any(video => video.VideoTypeId == grant.VideoTypeId && video.Lesson.ContentSection.Term.Package.TeacherId == teacherId)) ||
-             (grant.ExamId.HasValue && _db.Exams.Any(exam => exam.Id == grant.ExamId && exam.CreatedByTeacherId == teacherId))))
+             (grant.ExamId.HasValue && _db.Exams.Any(exam => exam.Id == grant.ExamId && exam.CreatedByTeacherId == teacherId)) ||
+             (grant.PublicExamProductId.HasValue && grant.PublicExamProduct!.Exam.CreatedByTeacherId == teacherId)))
             .Select(grant => new GrantRow(grant.UserId, grant.GrantType, grant.PackageId, grant.TermId, grant.ContentSectionId, grant.LessonId,
-                grant.LessonVideoId, grant.VideoTypeId, grant.ExamId, grant.IsActive, grant.CancelledAt, grant.ExpiresAt)).ToListAsync(ct);
+                grant.LessonVideoId, grant.VideoTypeId, grant.ExamId ?? (grant.PublicExamProduct != null ? grant.PublicExamProduct.ExamId : null), grant.IsActive, grant.CancelledAt, grant.ExpiresAt)).ToListAsync(ct);
 
     private async Task<List<StudentRow>> LoadStudentsAsync(Guid[] studentIds, StudentLedgerFilter filter, CancellationToken ct) =>
         await _db.Users.AsNoTracking().Where(user => studentIds.Contains(user.Id)
@@ -102,6 +103,7 @@ public sealed partial class StudentLedgerExportService : IStudentLedgerExportSer
                 user.StudentProfile != null ? user.StudentProfile.StudyTrack : null,
                 user.StudentProfile != null ? user.StudentProfile.StudentCode : null)
             {
+                HasProfile = user.StudentProfile != null,
                 Governorate = user.StudentProfile != null ? user.StudentProfile.Governorate : null,
                 District = user.StudentProfile != null ? user.StudentProfile.District : null,
                 Address = user.StudentProfile != null ? user.StudentProfile.Address : null,
@@ -666,6 +668,7 @@ public sealed partial class StudentLedgerExportService : IStudentLedgerExportSer
         StudyTrack? StudyTrack,
         string? StudentCode)
     {
+        public bool HasProfile { get; init; }
         public string? Governorate { get; init; }
         public string? District { get; init; }
         public string? Address { get; init; }

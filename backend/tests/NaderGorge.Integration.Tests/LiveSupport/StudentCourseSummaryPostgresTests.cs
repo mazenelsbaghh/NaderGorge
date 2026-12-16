@@ -42,13 +42,13 @@ public sealed partial class StudentFollowUpPostgresTests
 
         using var workbook = new XLWorkbook(new MemoryStream(export.Content));
         var sheet = Assert.Single(workbook.Worksheets);
-        Assert.Equal("ملخص", sheet.Name);
+        Assert.Contains("ثانوي", sheet.Name);
         Assert.True(sheet.RightToLeft);
         Assert.Equal(5, sheet.LastRowUsed()!.RowNumber());
-        Assert.Equal(18, sheet.LastColumnUsed()!.ColumnNumber());
+        Assert.Equal(21, sheet.LastColumnUsed()!.ColumnNumber());
         Assert.Equal(own.Student.FullName, sheet.Cell(5, 1).GetString());
         Assert.False(sheet.Cell(5, 1).HasFormula);
-        Assert.Equal("شاهد", sheet.Cell(5, 16).GetString());
+        Assert.Equal("بدأ 1 من 1 فيديو", sheet.Cell(5, 16).GetString());
         Assert.Equal("8 / 10", sheet.Cell(5, 17).GetString());
         Assert.Equal("7 / 10", sheet.Cell(5, 18).GetString());
         Assert.DoesNotContain(sheet.CellsUsed(), cell => cell.GetString().Contains(primaryStudent.FullName));
@@ -84,7 +84,7 @@ public sealed partial class StudentFollowUpPostgresTests
 
         using var workbook = new XLWorkbook(new MemoryStream(export.Content));
         var sheet = workbook.Worksheet(1);
-        Assert.Equal("لم يشاهد", sheet.Cell(5, 16).GetString());
+        Assert.Equal("بدأ 0 من 1 فيديو", sheet.Cell(5, 16).GetString());
         Assert.Equal(pending ? "بانتظار التصحيح" : "لم يمتحن", sheet.Cell(5, 17).GetString());
         Assert.Equal(pending ? "بانتظار التصحيح" : "لم يسلم", sheet.Cell(5, 18).GetString());
     }
@@ -109,12 +109,13 @@ public sealed partial class StudentFollowUpPostgresTests
 
         using var workbook = new XLWorkbook(new MemoryStream(export.Content));
         var sheet = workbook.Worksheet(1);
-        Assert.Equal("شاهد", sheet.Cell(5, 16).GetString());
-        Assert.Contains("امتحان الفيديو: لم يمتحن", sheet.Cell(5, 17).GetString());
-        Assert.Contains("امتحان الحصة: لم يمتحن", sheet.Cell(5, 17).GetString());
+        Assert.Equal("بدأ 1 من 1 فيديو", sheet.Cell(5, 16).GetString());
+        Assert.Contains($"امتحان الفيديو [{videoExam.Id:N}]: لم يمتحن", sheet.Cell(5, 17).GetString());
+        Assert.Contains($"امتحان الحصة [{firstExam.Id:N}]: لم يمتحن", sheet.Cell(5, 17).GetString());
         Assert.Equal("لا يوجد واجب", sheet.Cell(5, 18).GetString());
-        Assert.Equal("لا توجد فيديوهات متاحة ضمن اشتراكه", sheet.Cell(5, 19).GetString());
-        Assert.Equal("لا يوجد امتحان", sheet.Cell(5, 20).GetString());
+        Assert.Equal("بدأ المشاهدة؛ المدة غير مسجلة", sheet.Cell(5, 19).GetString());
+        Assert.Equal("لا توجد فيديوهات متاحة ضمن اشتراكه", sheet.Cell(5, 22).GetString());
+        Assert.Equal("لا يوجد امتحان", sheet.Cell(5, 23).GetString());
     }
 
     [Fact]
@@ -187,11 +188,15 @@ public sealed partial class StudentFollowUpPostgresTests
 
         var export = await service.ExportCourseSummaryAsync(first.Teacher.Id, first.Teacher.UserId, new(), default);
         using var workbook = new XLWorkbook(new MemoryStream(export.Content));
-        var sheet = Assert.Single(workbook.Worksheets);
-        Assert.Equal(6, sheet.LastRowUsed()!.RowNumber());
-        for (var row = 0; row < bothPages.Length; row++)
+        Assert.Equal(2, workbook.Worksheets.Count);
+        foreach (var expected in bothPages)
+        {
+            var sheet = Assert.Single(workbook.Worksheets, sheet => sheet.Cell(5, 1).GetString() == expected["identity0"]!.ToString()
+                && sheet.Cell(5, 3).GetString() == expected["identity2"]!.ToString());
+            Assert.Equal(5, sheet.LastRowUsed()!.RowNumber());
             for (var column = 0; column < preview.Columns.Count; column++)
-                Assert.Equal(bothPages[row][preview.Columns[column].Key], sheet.Cell(row + 5, column + 1).GetString());
+                Assert.Equal(expected[preview.Columns[column].Key], sheet.Cell(5, column + 1).GetString());
+        }
         var filtered = await service.ReadCourseSummaryAsync(first.Teacher.Id, new(Grade: GradeLevel.PrimaryGrade1), default);
         Assert.Equal(1, filtered.TotalStudents);
         Assert.Equal(second.Student.Id.ToString(), Assert.Single(filtered.Rows)["id"]!.ToString());

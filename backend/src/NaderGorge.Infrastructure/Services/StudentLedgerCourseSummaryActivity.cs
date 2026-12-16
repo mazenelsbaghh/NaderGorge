@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using NaderGorge.Application.Common;
 using NaderGorge.Application.Features.Assessments;
 using NaderGorge.Domain.Entities.Homework;
 using System.Globalization;
@@ -8,28 +9,28 @@ namespace NaderGorge.Infrastructure.Services;
 
 public sealed partial class StudentLedgerExportService
 {
-    private async Task<SummaryActivity> LoadSummaryActivityAsync(Guid[] studentIds, List<SummaryLesson> lessons, CancellationToken ct)
+    private async Task<SummaryActivity> LoadSummaryActivityAsync(Guid[] studentIds, List<SummaryLesson> lessons, Guid[] standaloneExamIds, CancellationToken ct)
     {
         var videos = lessons.SelectMany(lesson => lesson.Videos).ToArray();
         var videoIds = videos.Select(video => video.Id).ToArray();
-        var started = await _db.VideoWatchEvents.AsNoTracking().Where(watch => studentIds.Contains(watch.UserId)
-                && videoIds.Contains(watch.LessonVideoId) && (watch.LearningWatchedSeconds > 0 || watch.ActualWatchedSeconds > 0
-                    || watch.TimeWatchedInSeconds > 0 || watch.WatchCount > 0))
-            .Select(watch => new { watch.UserId, watch.LessonVideoId }).ToListAsync(ct);
-        var sessions = await _db.VideoPlaybackSessions.AsNoTracking().Where(session => studentIds.Contains(session.UserId)
-                && videoIds.Contains(session.LessonVideoId) && session.HasRegisteredView)
-            .Select(session => new { session.UserId, session.LessonVideoId }).Distinct().ToListAsync(ct);
+        var watching = await StudentVideoWatchExportReader.ReadAsync(_db, studentIds, videoIds, ct);
         var examIds = videos.Where(video => video.ExamId.HasValue).Select(video => video.ExamId!.Value)
-            .Concat(lessons.Where(lesson => lesson.Lesson.ExamId.HasValue).Select(lesson => lesson.Lesson.ExamId!.Value)).Distinct().ToArray();
+            .Concat(lessons.Where(lesson => lesson.Lesson.ExamId.HasValue).Select(lesson => lesson.Lesson.ExamId!.Value)).Concat(standaloneExamIds).Distinct().ToArray();
         var lessonIds = lessons.Select(lesson => lesson.Lesson.Id).ToArray();
         var homeworks = await _db.Homeworks.AsNoTracking().Where(homework => lessonIds.Contains(homework.LessonId)
                 && (homework.IsActive && homework.Questions.Any(question => !question.IsRetired) || homework.Submissions.Any(submission => studentIds.Contains(submission.StudentId))))
             .OrderBy(homework => homework.Title).ThenBy(homework => homework.Id)
             .Select(homework => new HomeworkRow(homework.Id, homework.LessonId, homework.Title)).ToListAsync(ct);
-        return new(started.Concat(sessions).Select(watch => (watch.UserId, watch.LessonVideoId)).ToHashSet(),
+        return new(watching,
             await SummaryExamsAsync(studentIds, examIds, ct), homeworks,
-            await SummaryHomeworkAsync(studentIds, homeworks, ct));
+            await SummaryHomeworkAsync(studentIds, homeworks, ct), standaloneExamIds);
     }
+
+    private Task<Guid[]> SummaryStandaloneExamIdsAsync(Guid teacherId, CancellationToken ct) =>
+        _db.Exams.AsNoTracking().Where(exam => exam.CreatedByTeacherId == teacherId && !exam.LessonVideoId.HasValue
+            && !_db.Lessons.Any(lesson => lesson.ExamId == exam.Id) && !_db.LessonVideos.Any(video => video.ExamId == exam.Id)
+            && (exam.PublicExamProduct != null || exam.Attempts.Any() || _db.StudentAccessGrants.Any(grant => grant.ExamId == exam.Id && grant.CancelledAt == null)))
+            .OrderBy(exam => exam.CreatedAt).ThenBy(exam => exam.Id).Select(exam => exam.Id).ToArrayAsync(ct);
 
     private async Task<SummaryGradeBook> SummaryExamsAsync(Guid[] studentIds, Guid[] examIds, CancellationToken ct)
     {
@@ -39,7 +40,7 @@ public sealed partial class StudentLedgerExportService
             .Where(attempt => studentIds.Contains(attempt.UserId) && examIds.Contains(attempt.ExamId))
             .OrderByDescending(attempt => attempt.StartedAt ?? attempt.CreatedAt).ThenByDescending(attempt => attempt.Id)
             .Select(attempt => new SummaryExamAttempt(attempt.UserId, attempt.ExamId, attempt.ScoreAchieved, attempt.Evaluation,
-                attempt.DefinitionSnapshotJson, attempt.IsPassed, attempt.IsTimeExpired, attempt.Answers.Sum(answer => answer.PointsAwarded)))
+                attempt.DefinitionSnapshotJson, attempt.IsPassed, attempt.IsTimeExpired, attempt.Answers.Where(answer => !answer.IsExcludedFromScore).Sum(answer => answer.PointsAwarded)))
             .ToListAsync(ct);
         return new("لم يمتحن", titles, attempts.GroupBy(attempt => (attempt.StudentId, attempt.ExamId))
             .ToDictionary(group => group.Key, group => SummaryExamGrade(group.First())));

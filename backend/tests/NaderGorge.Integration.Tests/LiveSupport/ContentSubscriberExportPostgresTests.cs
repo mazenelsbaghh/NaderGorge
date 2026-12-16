@@ -13,7 +13,7 @@ public sealed class ContentSubscriberExportPostgresTests
     [Theory]
     [InlineData("package", CodeType.Package, 2, 1)]
     [InlineData("term", CodeType.Term, 1, 2)]
-    [InlineData("section", CodeType.Month, 1, 1)]
+    [InlineData("section", CodeType.Month, 3, 0)]
     [InlineData("lesson", CodeType.Lesson, 1, 1)]
     public async Task Each_export_keeps_its_own_subscription_level_and_reports_only_watch_evidence_inside_that_content(
         string contentType, CodeType grantType, int expectedStarted, int expectedUnwatched)
@@ -37,7 +37,8 @@ public sealed class ContentSubscriberExportPostgresTests
         var later = new LessonVideo { Lesson = laterLesson, Title = "الشرح التالي", VideoType = videoType };
         var foreign = new LessonVideo { Lesson = foreignLesson, Title = first.Title, VideoType = videoType };
         var inactive = new LessonVideo { Lesson = lesson, Title = "غير منشور", VideoType = videoType, IsActive = false };
-        db.AddRange(first, second, later, foreign, inactive);
+        var historical = new LessonVideo { Lesson = lesson, Title = "محتوى سابق", VideoType = videoType, IsActive = false };
+        db.AddRange(first, second, later, foreign, inactive, historical);
         var users = new Dictionary<CodeType, User>();
         foreach (var type in new[] { CodeType.Package, CodeType.Term, CodeType.Month, CodeType.Lesson, CodeType.Video })
         {
@@ -50,12 +51,17 @@ public sealed class ContentSubscriberExportPostgresTests
                 ContentSectionId = type == CodeType.Month ? section.Id : null,
                 LessonId = type == CodeType.Lesson ? lesson.Id : null,
                 LessonVideoId = type == CodeType.Video ? first.Id : null });
-            db.AddRange(new VideoWatchEvent { User = student, LessonVideo = first, LearningWatchedSeconds = 5 },
+            db.AddRange(new VideoWatchEvent { User = student, LessonVideo = first, LearningWatchedSeconds = 5, LearningDurationSeconds = 100, ActualWatchedSeconds = 20 },
                 new VideoWatchEvent { User = student, LessonVideo = second },
                 new VideoWatchEvent { User = student, LessonVideo = foreign, LearningWatchedSeconds = 10 });
         }
         db.Add(new VideoPlaybackSession { User = users[CodeType.Package], LessonVideo = second,
             SessionToken = "registered-view", EncryptionKey = "test", ExpiresAt = DateTime.UtcNow.AddDays(1), HasRegisteredView = true });
+        db.Add(new VideoPlaybackSession { User = users[CodeType.Month], LessonVideo = second,
+            SessionToken = "accepted-progress-before-quota-view", EncryptionKey = "test", ExpiresAt = DateTime.UtcNow.AddDays(1),
+            AcceptedWallSeconds = 60, TrackingDurationSeconds = 100 });
+        db.Add(new VideoWatchEvent { User = users[CodeType.Month], LessonVideo = historical,
+            LearningWatchedSeconds = 100, LearningDurationSeconds = 100, ActualWatchedSeconds = 100 });
         db.Add(new StudentAccessGrant { User = Student("Cancelled", "01083000000"), GrantType = CodeType.Package, PackageId = package.Id, CancelledAt = DateTime.UtcNow });
         db.Add(new StudentAccessGrant { User = Student("Different Course", "01084000000"), GrantType = CodeType.Package, PackageId = otherPackage.Id });
         await db.SaveChangesAsync();
@@ -75,6 +81,19 @@ public sealed class ContentSubscriberExportPostgresTests
         Assert.Equal(expectedStarted.ToString(), row["عدد الفيديوهات التي بدأها"]);
         Assert.Equal(expectedUnwatched.ToString(), row["عدد الفيديوهات التي لم يبدأها"]);
         Assert.Contains(first.Title, row["الفيديوهات التي بدأ مشاهدتها"]);
+        Assert.Equal(headers.Length, cells.Length);
+        Assert.Equal(headers.Length, headers.Distinct().Count());
+        var firstPrefix = headers.Single(header => header.Contains($"[{first.Id:N}]") && header.EndsWith("حالة المشاهدة"));
+        Assert.Equal("شاهد جزئيًا", row[firstPrefix]);
+        Assert.Equal("0.33", row[headers.Single(header => header.Contains($"[{first.Id:N}]") && header.EndsWith("وقت فعلي مسجل بالدقيقة"))]);
+        Assert.Equal("5%", row[headers.Single(header => header.Contains($"[{first.Id:N}]") && header.EndsWith("نسبة المشاهدة"))]);
+        Assert.Equal(contentType is "package" or "section" ? "بدأ المشاهدة؛ المدة غير مسجلة" : "لم يشاهد",
+            row[headers.Single(header => header.Contains($"[{second.Id:N}]") && header.EndsWith("حالة المشاهدة"))]);
+        if (contentType == "section")
+        {
+            Assert.Equal("1", row[headers.Single(header => header.Contains($"[{second.Id:N}]") && header.EndsWith("وقت فعلي مسجل بالدقيقة"))]);
+            Assert.Equal("أكمل المشاهدة", row[headers.Single(header => header.Contains($"[{historical.Id:N}]") && header.EndsWith("حالة المشاهدة"))]);
+        }
         Assert.DoesNotContain("نسخة أخرى", string.Join(" ", cells));
         Assert.DoesNotContain("غير منشور", string.Join(" ", cells));
         if (contentType is "package" or "term") Assert.Contains(laterLesson.Title, row["الحصص التي لم يبدأ مشاهدتها"]);

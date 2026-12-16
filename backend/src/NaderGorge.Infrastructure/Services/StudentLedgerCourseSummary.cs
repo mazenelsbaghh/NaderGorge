@@ -1,4 +1,3 @@
-using ClosedXML.Excel;
 using Microsoft.EntityFrameworkCore;
 using NaderGorge.Application.Common;
 using NaderGorge.Application.Features.Reporting;
@@ -18,7 +17,7 @@ public sealed partial class StudentLedgerExportService
         StudentCourseSummaryFilter filter, CancellationToken ct)
     {
         var summary = await LoadCourseSummaryAsync(teacherId, filter, ct);
-        var columns = SummaryColumns(summary.Lessons);
+        var columns = SummaryColumns(summary);
         var grants = summary.Grants.ToLookup(grant => grant.UserId);
         var rows = summary.Students.Skip((filter.Page - 1) * filter.PageSize).Take(filter.PageSize)
             .Select(student => SummaryPreviewRow(student, grants[student.Id].ToArray(), summary, columns)).ToArray();
@@ -29,7 +28,7 @@ public sealed partial class StudentLedgerExportService
         StudentCourseSummaryFilter filter, CancellationToken ct)
     {
         var summary = await LoadCourseSummaryAsync(teacherId, filter, ct);
-        var content = BuildCourseSummary(summary);
+        var content = BuildStageSummaryWorkbook(summary);
         _db.AuditLogs.Add(new AuditLog { Action = "StudentCourseSummaryExported", EntityType = "TeacherProfile",
             EntityId = teacherId, PerformedByUserId = actorUserId,
             NewValues = JsonSerializer.Serialize(new { filter.Stage, filter.PackageId, filter.Grade, StudentCount = summary.Students.Count, LessonCount = summary.Lessons.Count }) });
@@ -45,13 +44,20 @@ public sealed partial class StudentLedgerExportService
             throw new ArgumentException("الكورس غير موجود ضمن كورساتك.");
         var map = BuildPackageMap(packages);
         var grants = (await LoadGrantsAsync(teacherId, ct))
-            .Where(grant => packages.Any(course => BelongsToPackage(grant, course.Id, map, packages))).ToList();
-        var students = await LoadStudentsAsync(grants.Select(grant => grant.UserId).Distinct().ToArray(), new(filter.Stage), ct);
-        students = students.Where(student => !filter.Grade.HasValue || student.Grade == filter.Grade).ToList();
+            .Where(grant => !filter.PackageId.HasValue || packages.Any(course => BelongsToPackage(grant, course.Id, map, packages))).ToList();
+        var standaloneExamIds = filter.PackageId.HasValue ? [] : await SummaryStandaloneExamIdsAsync(teacherId, ct);
+        var examStudentIds = await _db.StudentExamAttempts.AsNoTracking().Where(attempt => standaloneExamIds.Contains(attempt.ExamId))
+            .Select(attempt => attempt.UserId).Distinct().ToArrayAsync(ct);
+        var students = await LoadStudentsAsync(grants.Select(grant => grant.UserId).Concat(examStudentIds).Distinct().ToArray(), new(filter.Stage), ct);
+        students = students.Where(student => !filter.Grade.HasValue || student.HasProfile && student.Grade == filter.Grade).ToList();
         var lessons = packages.SelectMany(SummaryLessons).ToList();
-        if ((long)Math.Max(1, students.Count) * (SummaryIdentityColumns + 3L * lessons.Count) > 1_000_000 || lessons.Count > 5_000)
+        var columnCount = SummaryIdentityColumns + lessons.Sum(lesson => 3 + 3L * lesson.Videos.Length) + standaloneExamIds.Length;
+        if ((long)Math.Max(1, students.Count) * columnCount > 1_000_000 || columnCount > 16_384)
             throw new ArgumentException("بيانات التقرير تتجاوز حجم الملخص. حدد مرحلة أو صفًا أو كورسًا قبل المحاولة.");
-        var activity = await LoadSummaryActivityAsync(students.Select(student => student.Id).ToArray(), lessons, ct);
+        var activity = await LoadSummaryActivityAsync(students.Select(student => student.Id).ToArray(), lessons, standaloneExamIds, ct);
+        var historicalIds = activity.Watches.Entries.Where(entry => entry.Value.Started).Select(entry => entry.Key.VideoId).ToHashSet();
+        lessons = lessons.Select(lesson => lesson with { Videos = lesson.Videos
+            .Where(video => SummaryVideoPublished(video) || historicalIds.Contains(video.Id)).ToArray() }).ToList();
         return new(packages.Count == 1 ? packages[0].Name : "كل كورسات المدرس", students, grants, activity, lessons);
     }
 
@@ -67,28 +73,36 @@ public sealed partial class StudentLedgerExportService
 
     private static string[] SummaryIdentityValues(StudentRow student) =>
         [student.Name, SummaryText(student.StudentCode), student.Phone, SummaryText(student.ParentPhone),
-         EducationStageLabel(student.Stage), StudentFollowUpExportService.GradeLabel(student.Grade.ToString()),
+         student.HasProfile ? EducationStageLabel(student.Stage) : "غير مسجل",
+         student.HasProfile ? StudentFollowUpExportService.GradeLabel(student.Grade.ToString()) : "غير مسجل",
          SummaryText(student.Governorate), SummaryText(student.District), SummaryText(student.Address), SummaryText(student.SchoolName),
          student.StudyTrack is { } track ? StudyTrackLabel(track) : "غير مسجل", SummaryText(student.SecondaryPhone), SummaryText(student.SecondaryParentPhone),
          SummaryText(student.MotherPhone), SummaryText(student.Nationality)];
 
     private static string SummaryText(string? text) => string.IsNullOrWhiteSpace(text) ? "غير مسجل" : text;
 
-    private static List<ReportColumnDto> SummaryColumns(List<SummaryLesson> lessons)
+    private static List<ReportColumnDto> SummaryColumns(SummaryDataset summary)
     {
         var columns = SummaryIdentityHeaders.Select((label, index) => new ReportColumnDto($"identity{index}", label, "text")).ToList();
-        foreach (var lesson in lessons)
-            foreach (var label in new[] { "المشاهدة", "درجة الامتحان", "درجة الواجب" })
-                columns.Add(new($"lesson{columns.Count - SummaryIdentityColumns}",
-                    $"{lesson.Term.Package.Name} / {lesson.Term.Title} / {lesson.Section.Title} / {lesson.Lesson.Title} / {label}", "text"));
+        foreach (var lesson in summary.Lessons)
+            foreach (var label in SummaryLessonHeaders(lesson))
+                columns.Add(new($"lesson{columns.Count - SummaryIdentityColumns}", $"{SummaryLessonPath(lesson)} / {label}", "text"));
+        foreach (var id in summary.Activity.StandaloneExamIds)
+            columns.Add(new($"exam{id:N}", $"امتحان مستقل / {summary.Activity.Exams.Titles[id]} [{id:N}]", "text"));
         return columns;
     }
+
+    private static string SummaryLessonPath(SummaryLesson lesson) =>
+        $"{lesson.Term.Package.Name} / {lesson.Term.Title} / {lesson.Section.Title} / {lesson.Lesson.Title} [{lesson.Lesson.Id:N}]";
+
+    private static IEnumerable<string> SummaryLessonHeaders(SummaryLesson lesson) =>
+        new[] { "مشاهدة الحصة", "درجة الامتحان", "درجة الواجب" }.Concat(lesson.Videos.SelectMany(video =>
+            new[] { "حالة المشاهدة", "وقت فعلي مسجل بالدقيقة", "نسبة المشاهدة" }.Select(label => $"{video.Title} [{video.Id:N}] / {label}")));
 
     private static IReadOnlyDictionary<string, object?> SummaryPreviewRow(StudentRow student, GrantRow[] grants,
         SummaryDataset summary, List<ReportColumnDto> columns)
     {
-        var cells = SummaryIdentityValues(student).Concat(summary.Lessons.SelectMany(lesson =>
-            SummaryLessonValues(new(student.Id, grants), lesson, summary.Activity))).ToArray();
+        var cells = SummaryIdentityValues(student).Concat(SummaryStudentValues(new(student.Id, grants), summary)).ToArray();
         var row = columns.Select((column, index) => (column.Key, Cell: (object?)cells[index]))
             .ToDictionary(cell => cell.Key, cell => cell.Cell);
         row["id"] = student.Id;
@@ -102,90 +116,36 @@ public sealed partial class StudentLedgerExportService
             .SelectMany(section => section.Lessons.Where(lesson => lesson.ArchiveMode != ContentArchiveMode.HiddenFromEveryone)
                 .OrderBy(lesson => lesson.Order).ThenBy(lesson => lesson.Id)
                 .Select(lesson => new SummaryLesson(term, section, lesson,
-                    lesson.Videos.Where(video => video.IsActive && video.ArchiveMode != ContentArchiveMode.HiddenFromEveryone)
-                        .OrderBy(video => video.Order).ThenBy(video => video.Id).ToArray())))).ToList();
+                    lesson.Videos.OrderBy(video => video.Order).ThenBy(video => video.Id).ToArray())))).ToList();
 
-    private static byte[] BuildCourseSummary(SummaryDataset summary)
-    {
-        var (courseName, students, grants, activity, lessons) = summary;
-        using var workbook = new XLWorkbook();
-        var sheet = workbook.Worksheets.Add("ملخص");
-        sheet.RightToLeft = true; sheet.ShowGridLines = false;
-        sheet.Style.Font.FontName = "Arial"; sheet.Style.Font.FontSize = 11;
-        WriteSummaryHeaders(sheet, courseName, lessons);
-        var grantsByStudent = grants.ToLookup(grant => grant.UserId);
-        for (var index = 0; index < students.Count; index++)
-        {
-            var student = students[index]; var row = index + 5;
-            var identity = SummaryIdentityValues(student);
-            for (var column = 0; column < identity.Length; column++) sheet.Cell(row, column + 1).Value = XLCellValue.FromObject(identity[column] ?? "غير مسجل");
-            WriteSummaryLessons(sheet.Row(row), new SummaryStudent(student.Id, grantsByStudent[student.Id].ToArray()), lessons, activity);
-            sheet.Row(row).Height = Math.Min(300, Math.Max(42, 20 * sheet.Row(row).CellsUsed().Max(cell =>
-                cell.GetString().Split('\n').Sum(line => Math.Max(1, (int)Math.Ceiling(line.Length / 22d))))));
-        }
-        var lastColumn = SummaryIdentityColumns + 3 * lessons.Count;
-        sheet.SheetView.FreezeRows(4); sheet.SheetView.FreezeColumns(SummaryIdentityColumns);
-        sheet.Range(4, 1, Math.Max(4, students.Count + 4), lastColumn).SetAutoFilter();
-        double[] identityWidths = [30, 18, 20, 20, 18, 24, 20, 20, 35, 28, 24, 20, 20, 20, 18];
-        for (var index = 0; index < identityWidths.Length; index++) sheet.Column(index + 1).Width = identityWidths[index];
-        if (lessons.Count > 0) sheet.Columns(SummaryIdentityColumns + 1, lastColumn).Width = 28;
-        sheet.RangeUsed()!.Style.Alignment.WrapText = true;
-        sheet.RangeUsed()!.Style.Alignment.Vertical = XLAlignmentVerticalValues.Center;
-        sheet.Row(1).Height = 28; sheet.Row(2).Height = 44;
-        sheet.Row(3).Height = 44; sheet.Row(4).Height = 32;
-        using var stream = new MemoryStream(); workbook.SaveAs(stream); return stream.ToArray();
-    }
+    private static bool SummaryVideoPublished(LessonVideo video) =>
+        video.IsActive && video.ArchiveMode != ContentArchiveMode.HiddenFromEveryone;
 
-    private static void WriteSummaryHeaders(IXLWorksheet sheet, string courseName, List<SummaryLesson> lessons)
-    {
-        var lastColumn = SummaryIdentityColumns + 3 * lessons.Count;
-        sheet.Range(1, 1, 1, lastColumn).Merge().Value = $"ملخص الطلاب: {courseName}";
-        StyleHeader(sheet.Range(1, 1, 1, lastColumn), "#0A1D3D");
-        sheet.Range(2, 1, 2, lastColumn).Merge().Value = $"تصدير القاهرة: {CairoTime.ToLocal(DateTime.UtcNow):yyyy-MM-dd HH:mm}. شاهد = بدأ مشاهدة فيديو متاح له. الدرجات لآخر محاولة، والدرجة النهائية فقط بعد التصحيح.";
-        var identity = SummaryIdentityHeaders;
-        sheet.Range(3, 1, 3, SummaryIdentityColumns).Merge().Value = "بيانات الطالب";
-        StyleHeader(sheet.Range(3, 1, 3, SummaryIdentityColumns), "#0A1D3D");
-        for (var index = 0; index < identity.Length; index++)
-        {
-            sheet.Cell(4, index + 1).Value = identity[index];
-            StyleHeader(sheet.Range(4, index + 1, 4, index + 1), "#0A1D3D");
-        }
-        for (var index = 0; index < lessons.Count; index++)
-        {
-            var column = SummaryIdentityColumns + index * 3 + 1; var lesson = lessons[index];
-            sheet.Range(3, column, 3, column + 2).Merge().Value = $"{lesson.Term.Package.Name} / {lesson.Term.Title} / {lesson.Section.Title} / {lesson.Lesson.Title}";
-            StyleHeader(sheet.Range(3, column, 3, column + 2), "#0A1D3D");
-            sheet.Cell(4, column).Value = "المشاهدة"; sheet.Cell(4, column + 1).Value = "درجة الامتحان"; sheet.Cell(4, column + 2).Value = "درجة الواجب";
-            StyleHeader(sheet.Range(4, column, 4, column + 2), "#EEF1F4", XLColor.FromHtml("#0A1D3D"));
-        }
-    }
-
-    private static void WriteSummaryLessons(IXLRow row, SummaryStudent student, List<SummaryLesson> lessons, SummaryActivity activity)
-    {
-        for (var index = 0; index < lessons.Count; index++)
-        {
-            var lesson = lessons[index]; var column = SummaryIdentityColumns + index * 3 + 1;
-            var cells = SummaryLessonValues(student, lesson, activity);
-            if (cells[0] == "شاهد") SetBooleanStatus(row.Cell(column), true, "شاهد", "لم يشاهد");
-            else if (cells[0] == "لم يشاهد") SetBooleanStatus(row.Cell(column), false, "شاهد", "لم يشاهد");
-            else SetStatus(row.Cell(column), cells[0], "#EEF1F4", "#2E3A47");
-            row.Cell(column + 1).Value = cells[1];
-            row.Cell(column + 2).Value = cells[2];
-        }
-    }
+    private static IEnumerable<string> SummaryStudentValues(SummaryStudent student, SummaryDataset summary) =>
+        summary.Lessons.SelectMany(lesson => SummaryLessonValues(student, lesson, summary.Activity))
+            .Concat(summary.Activity.StandaloneExamIds.Select(id => summary.Activity.Exams.Grades.GetValueOrDefault((student.Id, id))
+                ?? (student.Grants.Any(grant => grant.GrantType == CodeType.Exam && grant.ExamId == id) ? "لم يمتحن" : "لم يسجل في الامتحان")));
 
     private static string[] SummaryLessonValues(SummaryStudent student, SummaryLesson lesson, SummaryActivity activity)
     {
-        var accessible = lesson.Videos.Where(video => student.Grants.Any(grant => CoversColumn(grant,
+        var accessible = lesson.Videos.Where(video => activity.Watches.For(student.Id, video.Id).Started
+            || SummaryVideoPublished(video) && student.Grants.Any(grant => CoversColumn(grant,
             new(lesson.Term.PackageId, "", "", "", "", LedgerColumnKind.VideoWatchStatus,
                 lesson.Term.Id, lesson.Section.Id, lesson.Lesson.Id, video.Id, VideoTypeId: video.VideoTypeId)))).ToArray();
         var watch = accessible.Length == 0 ? "لا توجد فيديوهات متاحة ضمن اشتراكه"
-            : accessible.Any(video => activity.StartedVideos.Contains((student.Id, video.Id))) ? "شاهد" : "لم يشاهد";
+            : $"بدأ {accessible.Count(video => activity.Watches.For(student.Id, video.Id).Started)} من {accessible.Length} فيديو";
         var examIds = lesson.Videos.Where(video => video.ExamId.HasValue).Select(video => video.ExamId!.Value)
             .Concat(lesson.Lesson.ExamId is { } examId ? [examId] : []).Distinct().ToArray();
         var homeworkIds = activity.Homeworks.Where(homework => homework.LessonId == lesson.Lesson.Id).Select(homework => homework.Id).ToArray();
-        return [watch, SummaryGrades(student.Id, examIds, activity.Exams, "لا يوجد امتحان"),
-            SummaryGrades(student.Id, homeworkIds, activity.HomeworkGrades, "لا يوجد واجب")];
+        return new[] { watch, SummaryGrades(student.Id, examIds, activity.Exams, "لا يوجد امتحان"),
+            SummaryGrades(student.Id, homeworkIds, activity.HomeworkGrades, "لا يوجد واجب") }.Concat(lesson.Videos.SelectMany(video =>
+            {
+                if (!SummaryVideoPublished(video) && !activity.Watches.For(student.Id, video.Id).Started)
+                    return new[] { "غير متاح حاليًا", "غير متاح حاليًا", "غير متاحة" };
+                if (!accessible.Any(available => available.Id == video.Id)) return new[] { "غير مشترك", "غير مشترك", "غير مشترك" };
+                var entry = activity.Watches.For(student.Id, video.Id);
+                return new[] { entry.Status, entry.ActualMinutes, entry.Percent };
+            })).ToArray();
     }
 
     private static string SummaryGrades(Guid studentId, Guid[] assessmentIds, SummaryGradeBook book, string none)
@@ -195,7 +155,7 @@ public sealed partial class StudentLedgerExportService
         {
             var title = book.Titles.GetValueOrDefault(id, "تقييم");
             var grade = book.Grades.GetValueOrDefault((studentId, id), book.MissingGrade);
-            return assessmentIds.Length == 1 ? grade : $"{title}: {grade}";
+            return assessmentIds.Length == 1 ? grade : $"{title} [{id:N}]: {grade}";
         }));
     }
 
@@ -203,6 +163,6 @@ public sealed partial class StudentLedgerExportService
     private sealed record SummaryStudent(Guid Id, GrantRow[] Grants);
     private sealed record SummaryDataset(string CourseName, List<StudentRow> Students, List<GrantRow> Grants, SummaryActivity Activity, List<SummaryLesson> Lessons);
     private sealed record SummaryGradeBook(string MissingGrade, Dictionary<Guid, string> Titles, Dictionary<(Guid StudentId, Guid AssessmentId), string> Grades);
-    private sealed record SummaryActivity(HashSet<(Guid StudentId, Guid VideoId)> StartedVideos,
-        SummaryGradeBook Exams, List<HomeworkRow> Homeworks, SummaryGradeBook HomeworkGrades);
+    private sealed record SummaryActivity(StudentVideoWatchExportData Watches, SummaryGradeBook Exams,
+        List<HomeworkRow> Homeworks, SummaryGradeBook HomeworkGrades, Guid[] StandaloneExamIds);
 }

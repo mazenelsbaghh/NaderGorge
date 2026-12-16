@@ -69,7 +69,7 @@ public class ExportContentSubscribersQueryHandler : IRequestHandler<ExportConten
         var sb = new StringBuilder();
 
         // Header row
-        sb.AppendLine("الاسم الكامل,رقم الهاتف,المحافظة,المنطقة,المرحلة,الصف,المدرسة,هاتف الأب,هاتف الأم,نوع المحتوى,المحتوى,نوع الاشتراك,طريقة الاقتناء,تاريخ الاقتناء,الحالة,كود الطالب,رقم إضافي,ولي الأمر الإضافي,العنوان,الجنسية," + string.Join(",", ContentSubscriberWatchExport.Headers));
+        sb.AppendLine("الاسم الكامل,رقم الهاتف,المحافظة,المنطقة,المرحلة,الصف,المدرسة,هاتف الأب,هاتف الأم,نوع المحتوى,المحتوى,نوع الاشتراك,طريقة الاقتناء,تاريخ الاقتناء,الحالة,كود الطالب,رقم إضافي,ولي الأمر الإضافي,العنوان,الجنسية," + string.Join(",", watching.Headers.Select(CsvEscape)));
 
         foreach (var row in rows)
         {
@@ -96,7 +96,7 @@ public class ExportContentSubscribersQueryHandler : IRequestHandler<ExportConten
                 CsvEscape(row.Address ?? ""),
                 CsvEscape(row.Nationality ?? "")
             };
-            sb.AppendLine(string.Join(",", cells.Concat(watching[row.UserId].Select(CsvEscape))));
+            sb.AppendLine(string.Join(",", cells.Concat(watching.Students[row.UserId].Select(CsvEscape))));
         }
 
         // UTF-8 BOM for Excel compatibility
