@@ -61,7 +61,8 @@ export function WhatsAppAccountWorkspace({ account, onUpdate, onArchive }: { acc
         const result = await liveSupportService.getWhatsAppChats(account.id, query, page, controller.signal);
         if (!controller.signal.aborted) {
           setChats(result.items); setHasMore(result.hasMore); setChatError('');
-          setSelected(previous => previous ? result.items.find(chat => chat.phoneNumber === previous.phoneNumber) ?? previous : undefined);
+          setSelected(previous => previous ? result.items.find(chat => chat.conversationId === previous.conversationId ||
+            !previous.isGroup && previous.phoneNumber !== '' && chat.phoneNumber === previous.phoneNumber) ?? previous : undefined);
         }
       } catch (cause) { if (!controller.signal.aborted) setChatError(getLiveSupportApiError(cause, 'تعذر تحميل المحادثات.')); }
       finally { pending = false; if (!controller.signal.aborted) setLoading(false); }

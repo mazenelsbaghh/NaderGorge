@@ -7,7 +7,7 @@ const accountB = { ...accountA, id: '74000000-0000-0000-0000-000000000002', name
 async function prepare(page, chatCount = 1) {
   const user = { id: '74000000-0000-0000-0000-000000000099', fullName: 'أدمن الاختبار', roles: ['Admin'], permissions: [], profileComplete: true, allowedDomains: ['admin'], allowedNavbarItems: [], authorizationVersion: 1 };
   await page.addInitScript(account => { localStorage.setItem('accessToken', 'synthetic-admin-token'); localStorage.setItem('user', JSON.stringify(account)); }, user);
-  const accounts = [accountA, accountB]; const writes = [];
+  const accounts = [accountA, accountB]; const writes = []; let chatRefreshes = 0;
   await page.route('**/api/**', async route => {
     const request = route.request(); const path = new URL(request.url()).pathname;
     let response = [];
@@ -18,13 +18,14 @@ async function prepare(page, chatCount = 1) {
       const id = path.includes(accountA.id) ? 'contact-a' : 'contact-b';
       response = { items: [{ conversationId: id, displayName: id === 'contact-a' ? 'عميل الإدارة' : 'عميل السنتر', phoneNumber: '01099999999', lastMessageAt: '2026-12-16T10:00:00Z', preview: 'رسالة اختبار' }], hasMore: false };
       if (chatCount > 1) {
+        chatRefreshes++;
         const secondPage = new URL(request.url()).searchParams.get('page') === '2';
         response = { items: Array.from({ length: secondPage ? 1 : chatCount }, (_, index) => ({
-          conversationId: `contact-a-${secondPage ? 100 : index}`, displayName: `عميل محفوظ ${secondPage ? 100 : index}`,
-          phoneNumber: `010${String(secondPage ? 100 : index).padStart(8, '0')}`, lastMessageAt: '2026-12-16T10:00:00Z',
+          conversationId: `contact-a-${secondPage ? 100 : index}`, displayName: `عميل محفوظ ${secondPage ? 100 : index}${!secondPage && index === 1 && chatRefreshes > 1 ? ' محدث' : ''}`,
+          phoneNumber: !secondPage && index < 2 ? '' : `010${String(secondPage ? 100 : index).padStart(8, '0')}`, lastMessageAt: '2026-12-16T10:00:00Z',
           preview: 'سجل محفوظ', isArchivedHistory: !secondPage && index === 99,
           username: !secondPage && index === 99 ? 'saved_user' : null,
-          isGroup: !secondPage && index === 0, isPinned: !secondPage && index === 0,
+          isGroup: !secondPage && index < 2, isPinned: !secondPage && index === 0,
         })), hasMore: !secondPage };
       }
     }
@@ -74,6 +75,7 @@ test('one page shows 100 contacts and saved history is read under the selected r
   const browser = await chromium.launch({ channel: 'chrome' });
   try {
     const page = await browser.newPage(); const threadScopes = []; const searches = [];
+    await page.clock.install();
     page.on('request', request => {
       const url = new URL(request.url());
       if (url.pathname.endsWith('/whatsapp-thread/messages')) threadScopes.push(url.searchParams.get('receivingAccountId'));
@@ -83,8 +85,10 @@ test('one page shows 100 contacts and saved history is read under the selected r
     const contacts = page.getByRole('complementary');
     await expect(contacts.getByRole('list').getByRole('button')).toHaveCount(100);
     await expect(contacts.getByText('مثبّتة · جروب', { exact: true })).toBeVisible();
-    await contacts.getByRole('button', { name: /عميل محفوظ 0 / }).click();
+    await contacts.getByRole('button', { name: /عميل محفوظ 1 جروب/ }).click();
     await expect(page.getByText('مرسل من الجروب', { exact: true })).toBeVisible();
+    await page.clock.fastForward(11_000);
+    await expect(page.getByRole('heading', { name: 'عميل محفوظ 1 محدث', exact: true })).toBeVisible();
     await contacts.getByRole('button', { name: /عميل محفوظ 99/ }).click();
     await expect(page.getByRole('heading', { name: 'عميل محفوظ 99', exact: true })).toBeVisible();
     await expect(contacts.getByText('@saved_user', { exact: true })).toBeVisible();
