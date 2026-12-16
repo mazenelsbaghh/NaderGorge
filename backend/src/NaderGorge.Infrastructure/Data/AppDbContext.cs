@@ -3011,6 +3011,7 @@ public class AppDbContext : DbContext, IAppDbContext
         modelBuilder.Entity<LiveSupportBaileysCallback>(e =>
         {
             e.ToTable("live_support_baileys_callbacks");
+            e.Property(x => x.EventType).HasMaxLength(32);
             e.Property(x => x.Ciphertext).IsRequired();
             e.HasIndex(x => x.NextAttemptAt);
             e.HasOne<LiveSupportWhatsAppAccount>().WithMany().HasForeignKey(x => x.AccountId).OnDelete(DeleteBehavior.Restrict);
@@ -3054,6 +3055,7 @@ public class AppDbContext : DbContext, IAppDbContext
         modelBuilder.Entity<LiveSupportWhatsAppBinding>(e =>
         {
             e.ToTable("live_support_whatsapp_bindings");
+            e.Property(x => x.Username).HasMaxLength(120);
             e.HasOne<LiveSupportWhatsAppAccount>().WithMany().HasForeignKey(x => x.AccountId).OnDelete(DeleteBehavior.Restrict);
             e.Property(x => x.WhatsAppUserId).HasMaxLength(135).IsRequired();
             e.Property(x => x.BusinessScopedUserId).HasMaxLength(135);
@@ -3071,6 +3073,7 @@ public class AppDbContext : DbContext, IAppDbContext
         modelBuilder.Entity<LiveSupportWhatsAppMessage>(e =>
         {
             e.ToTable("live_support_whatsapp_messages");
+            e.Property(x => x.SenderDisplayName).HasMaxLength(120);
             e.Property(x => x.MetaMessageId).HasMaxLength(200);
             e.Property(x => x.Direction).HasMaxLength(16).IsRequired();
             e.Property(x => x.MessageType).HasMaxLength(32).IsRequired();

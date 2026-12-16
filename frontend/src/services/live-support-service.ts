@@ -610,7 +610,7 @@ export function getLiveSupportApiErrorCode(error: unknown) {
 }
 
 export interface SupportWhatsAppAccount { id: string; name: string; status: string; phoneNumber?: string | null; isEnabled: boolean; manualOnly?: boolean }
-export interface WhatsAppWorkspaceChat { conversationId: string; displayName: string; phoneNumber: string; lastMessageAt: string; preview?: string | null }
+export interface WhatsAppWorkspaceChat { conversationId: string; displayName: string; phoneNumber: string; lastMessageAt: string; preview?: string | null; isArchivedHistory?: boolean; username?: string | null; isGroup?: boolean; isPinned?: boolean }
 export interface WhatsAppWorkspaceChatPage { items: WhatsAppWorkspaceChat[]; hasMore: boolean }
 export interface SupportWhatsAppConnection { account: SupportWhatsAppAccount; qrDataUrl?: string | null; qrExpiresAt?: string | null }
 export interface SupportBlockStatus {
@@ -920,10 +920,10 @@ export const liveSupportService = {
   getStaffMessages: (conversationId: string, signal?: AbortSignal) =>
     apiClient.get<ApiResponse<LiveSupportMessage[]>>(`/live-support/staff/conversations/${conversationId}/messages`, { params: { pageSize: 100 }, signal }).then((response) => response.data.data),
 
-  getStaffWhatsAppThreadMessages: (conversationId: string, cursor?: string, signal?: AbortSignal) =>
+  getStaffWhatsAppThreadMessages: (conversationId: string, cursor?: string, signal?: AbortSignal, receivingAccountId?: string) =>
     apiClient.get<ApiResponse<LiveSupportWhatsAppThreadPage>>(
       `/live-support/staff/conversations/${conversationId}/whatsapp-thread/messages`,
-      { params: { pageSize: 50, cursor }, signal },
+      { params: { pageSize: 50, cursor, receivingAccountId }, signal },
     ).then((response) => response.data.data),
 
   closeConversation: async (conversationId: string, reason?: string) => {

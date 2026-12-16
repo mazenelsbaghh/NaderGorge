@@ -47,9 +47,10 @@ export function WhatsAppAccountWorkspace({ account, onUpdate, onArchive }: { acc
   }, [account.id, observe, applyConnection]);
 
   useEffect(() => {
+    if (search.trim() === query) return;
     const timer = window.setTimeout(() => { setQuery(search.trim()); setPage(1); }, 300);
     return () => window.clearTimeout(timer);
-  }, [search]);
+  }, [search, query]);
 
   useEffect(() => {
     const controller = new AbortController(); let pending = false;
@@ -58,7 +59,10 @@ export function WhatsAppAccountWorkspace({ account, onUpdate, onArchive }: { acc
       pending = true;
       try {
         const result = await liveSupportService.getWhatsAppChats(account.id, query, page, controller.signal);
-        if (!controller.signal.aborted) { setChats(result.items); setHasMore(result.hasMore); setChatError(''); }
+        if (!controller.signal.aborted) {
+          setChats(result.items); setHasMore(result.hasMore); setChatError('');
+          setSelected(previous => previous ? result.items.find(chat => chat.phoneNumber === previous.phoneNumber) ?? previous : undefined);
+        }
       } catch (cause) { if (!controller.signal.aborted) setChatError(getLiveSupportApiError(cause, 'تعذر تحميل المحادثات.')); }
       finally { pending = false; if (!controller.signal.aborted) setLoading(false); }
     };
@@ -89,14 +93,15 @@ export function WhatsAppAccountWorkspace({ account, onUpdate, onArchive }: { acc
     </div>}
     <div className="grid min-h-[32rem] lg:grid-cols-[19rem_minmax(0,1fr)]">
       <aside className="border-b border-[var(--admin-border)] lg:border-b-0 lg:border-l">
-        <div className="p-3"><label className="text-sm font-bold">بحث المحادثات<input value={search} onChange={event => setSearch(event.target.value)} maxLength={100} className="mt-2 min-h-11 w-full rounded-xl border border-[var(--admin-border)] bg-[var(--admin-card)] px-3 font-normal" placeholder="الاسم أو الرقم" /></label></div>
+        <p className="px-3 pt-3 text-sm font-bold">١٠٠ محادثة في الصفحة · المثبّتة ثم الأحدث</p>
+        <div className="p-3"><label className="text-sm font-bold">بحث المحادثات<input value={search} onChange={event => setSearch(event.target.value)} maxLength={100} className="mt-2 min-h-11 w-full rounded-xl border border-[var(--admin-border)] bg-[var(--admin-card)] px-3 font-normal" placeholder="اسم، رقم، يوزرنيم أو جملة من الرسائل" /></label></div>
         {chatError && <div role="alert" className="px-3 text-sm text-[var(--admin-danger)]">{chatError}<button type="button" className="mr-2 underline" onClick={() => setRetry(value => value + 1)}>إعادة المحاولة</button></div>}
         {loading ? <p role="status" className="p-4">جارٍ تحميل المحادثات…</p> : <>
           <ul className="max-h-[32rem] overflow-y-auto">{chats.map(chat => <li key={chat.conversationId}><button type="button" onClick={() => setSelected(chat)} className={`w-full border-b border-[var(--admin-border)] p-4 text-right hover:bg-[var(--admin-hover)] ${selected?.conversationId === chat.conversationId ? 'bg-[var(--admin-card-strong)]' : ''}`}>
-            <span className="block truncate font-bold">{chat.displayName || chat.phoneNumber}</span><bdi className="block text-xs text-[var(--admin-muted)]">{chat.phoneNumber}</bdi><span className="mt-1 block truncate text-sm text-[var(--admin-muted)]">{chat.preview || 'رسالة واتساب'}</span>
+            <span className="block truncate font-bold">{chat.displayName || chat.phoneNumber}</span>{(chat.isGroup || chat.isPinned) && <span className="block text-xs text-[var(--admin-muted)]">{[chat.isPinned && 'مثبّتة', chat.isGroup && 'جروب'].filter(Boolean).join(' · ')}</span>}<bdi className="block text-xs text-[var(--admin-muted)]">{chat.phoneNumber}</bdi>{chat.username && <bdi className="block text-xs text-[var(--admin-muted)]">{chat.username.startsWith('@') ? chat.username : `@${chat.username}`}</bdi>}{chat.isArchivedHistory && <span className="block text-xs text-[var(--admin-muted)]">سجل سابق لنفس الرقم</span>}<span className="mt-1 block truncate text-sm text-[var(--admin-muted)]">{chat.preview || 'رسالة واتساب'}</span>
           </button></li>)}</ul>
           {!chats.length && !chatError && <p className="p-4 text-sm text-[var(--admin-muted)]">{query ? 'لا توجد محادثات تطابق البحث.' : 'لا توجد رسائل مسجلة لهذا الرقم بعد.'}</p>}
-          <div className="flex items-center justify-between gap-2 p-3"><button type="button" className={buttonClass} disabled={page === 1} onClick={() => { setLoading(true); setPage(value => value - 1); }}>السابق</button><span className="text-sm">{page}</span><button type="button" className={buttonClass} disabled={!hasMore} onClick={() => { setLoading(true); setPage(value => value + 1); }}>التالي</button></div>
+          <div className="flex items-center justify-between gap-2 p-3"><button type="button" className={buttonClass} disabled={page === 1} onClick={() => { setLoading(true); setPage(value => value - 1); }}>السابق</button><span className="text-sm">صفحة {page} · {chats.length} محادثة</span><button type="button" className={buttonClass} disabled={!hasMore} onClick={() => { setLoading(true); setPage(value => value + 1); }}>التالي</button></div>
         </>}
       </aside>
       {selected ? <WhatsAppAccountThread key={selected.conversationId} chat={selected} account={account} /> : <div className="grid place-items-center p-8 text-sm text-[var(--admin-muted)]">اختر محادثة لعرض الوارد والصادر.</div>}

@@ -114,6 +114,7 @@ public sealed class BaileysWebhookController(IConfiguration configuration, Baile
         if (string.IsNullOrWhiteSpace(expected) || !CryptographicOperations.FixedTimeEquals(
             Encoding.UTF8.GetBytes(expected), Encoding.UTF8.GetBytes(supplied))) return Unauthorized();
         await webhook.ReceiveAsync(payload, ct);
+        Response.Headers["X-Massar-WhatsApp-Protocol"] = "2";
         return Ok(new { received = true });
     }
 }

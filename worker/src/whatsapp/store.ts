@@ -93,13 +93,15 @@ export class BaileysStateStore {
 
   async enqueue(accountId: string, payload: unknown): Promise<void> {
     const id = randomUUID();
-    await this.pool.query(`INSERT INTO live_support_baileys_callbacks ("Id","AccountId","Ciphertext","Attempts","NextAttemptAt","CreatedAt")
-      VALUES ($1,$2,$3,0,NOW(),NOW())`, [id, accountId, this.encrypt(payload, `callback:${id}`)]);
+    const eventType = (payload as { event?: string }).event ?? null;
+    await this.pool.query(`INSERT INTO live_support_baileys_callbacks ("Id","AccountId","Ciphertext","EventType","Attempts","NextAttemptAt","CreatedAt")
+      VALUES ($1,$2,$3,$4,0,NOW(),NOW())`, [id, accountId, this.encrypt(payload, `callback:${id}`), eventType]);
   }
 
   async deliverCallbacks(url: string, token: string, prepare: (payload: unknown) => Promise<unknown>): Promise<void> {
     const result = await this.pool.query<{ Id: string; Ciphertext: string }>(
-      'SELECT "Id","Ciphertext" FROM live_support_baileys_callbacks WHERE "NextAttemptAt"<=NOW() ORDER BY "CreatedAt" LIMIT 20');
+      `SELECT "Id","Ciphertext" FROM live_support_baileys_callbacks WHERE "NextAttemptAt"<=NOW()
+       ORDER BY CASE WHEN "EventType" IN ('contacts','chats','connection') THEN 0 ELSE 1 END,"CreatedAt" LIMIT 20`);
     for (const row of result.rows) {
       try {
         const payload = await prepare(this.decrypt(row.Ciphertext, `callback:${row.Id}`));
@@ -110,7 +112,8 @@ export class BaileysStateStore {
         const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Baileys-Token': token },
           body: JSON.stringify(payload, BufferJSON.replacer), signal: AbortSignal.timeout(timeout) });
         await response.body?.cancel();
-        if (!response.ok) throw new Error('Callback rejected');
+        // Old backends acknowledge unknown event kinds; retain them until a compatible node handles the import.
+        if (!response.ok || response.headers.get('X-Massar-WhatsApp-Protocol') !== '2') throw new Error('Compatible callback acknowledgment pending');
         await this.pool.query('DELETE FROM live_support_baileys_callbacks WHERE "Id"=$1', [row.Id]);
       } catch {
         // Retain the encrypted payload until the backend acknowledges it; message IDs deduplicate retries.

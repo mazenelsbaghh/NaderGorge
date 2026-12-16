@@ -11,6 +11,9 @@ public sealed class LiveSupportWhatsAppBinding : BaseEntity
     public string? BusinessScopedUserId { get; set; }
     public string PhoneNumber { get; set; } = string.Empty;
     public string DisplayName { get; set; } = string.Empty;
+    public string? Username { get; set; }
+    public bool IsGroup { get; set; }
+    public long? PinnedAt { get; set; }
     public DateTime LastInboundAt { get; set; }
     public DateTime CustomerServiceWindowExpiresAt { get; set; }
     public long Version { get; set; }
@@ -18,6 +21,7 @@ public sealed class LiveSupportWhatsAppBinding : BaseEntity
 
 public sealed class LiveSupportWhatsAppMessage : BaseEntity
 {
+    public string? SenderDisplayName { get; set; }
     public Guid ConversationId { get; set; }
     public Guid? LiveSupportMessageId { get; set; }
     public string? MetaMessageId { get; set; }

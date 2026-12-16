@@ -332,7 +332,7 @@ public sealed class WhatsAppLiveSupportService(
         if (string.Equals(Text(message, "type"), "reaction", StringComparison.Ordinal)) return;
 
         var metaMessageId = Text(message, "id");
-        var identity = WhatsAppInboundIdentity.Read(envelope, message);
+        var identity = account?.ManualOnly == true ? WhatsAppInboundIdentity.ReadManual(envelope, message) : WhatsAppInboundIdentity.Read(envelope, message);
         if (metaMessageId is null || identity is null)
         {
             logger?.LogWarning("WhatsApp inbound ignored. Reason=MissingOrInvalidIdentity MessageFingerprint={MessageFingerprint}",
@@ -347,7 +347,8 @@ public sealed class WhatsAppLiveSupportService(
         if (await db.LiveSupportWhatsAppMessages.AnyAsync(item => item.MetaMessageId == metaMessageId, ct)) return;
         var accountId = account?.Id;
         var peerBindings = db.LiveSupportWhatsAppBindings.Where(peer => peer.AccountId == accountId &&
-            ((identity.BusinessScopedUserId != null && peer.BusinessScopedUserId == identity.BusinessScopedUserId) ||
+            ((identity.GroupJid != null && peer.WhatsAppUserId == identity.GroupJid) ||
+             (identity.BusinessScopedUserId != null && peer.BusinessScopedUserId == identity.BusinessScopedUserId) ||
              (identity.Phone != null && (peer.WhatsAppUserId == whatsAppUserId || peer.PhoneNumber == identity.LocalPhone))));
         var contactBlock = await db.LiveSupportContactBlocks.Where(block => block.UnblockedAt == null &&
             (block.PhoneNumber == whatsAppUserId || (identity.BusinessScopedUserId != null && block.PhoneNumber == identity.BusinessScopedUserId) ||
@@ -370,7 +371,9 @@ public sealed class WhatsAppLiveSupportService(
         var displayName = identity.DisplayName;
         var (content, messageType, attachmentId) = await ContentAsync(message, ct, account, baileysMessage);
         var (conversation, participant, binding) = await ConversationAsync(identity, providerTimestamp, ct, account, isHistory || isFromStaff);
-        if (!isFromStaff) binding.DisplayName = displayName;
+        if (identity.ProfileName is not null || identity.Username is not null || string.IsNullOrWhiteSpace(binding.DisplayName) || binding.DisplayName == "عميل واتساب")
+            binding.DisplayName = displayName;
+        binding.Username = identity.Username ?? binding.Username;
         if (!isFromStaff) AdvanceCustomerServiceWindow(binding, providerTimestamp);
         binding.Version++;
         var clientMessageId = metaMessageId.Length <= 100 ? metaMessageId : Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(metaMessageId))).ToLowerInvariant();
@@ -389,6 +392,7 @@ public sealed class WhatsAppLiveSupportService(
             MessageType = Text(message, "type") ?? "unknown",
             Status = isFromStaff ? "Sent" : "Received",
             ProviderTimestamp = providerTimestamp,
+            SenderDisplayName = identity.GroupJid is null ? null : Text(message, "senderName"),
             Version = 1
         });
         await db.SaveChangesAsync(ct);
@@ -410,7 +414,8 @@ public sealed class WhatsAppLiveSupportService(
         var scopedId = identity.BusinessScopedUserId;
         var phone = identity.LocalPhone ?? string.Empty;
         var contactBindings = db.LiveSupportWhatsAppBindings.Where(item => item.AccountId == accountId &&
-            ((scopedId != null && item.BusinessScopedUserId == scopedId) ||
+            ((identity.GroupJid != null && item.WhatsAppUserId == identity.GroupJid) ||
+             (scopedId != null && item.BusinessScopedUserId == scopedId) ||
              (identity.Phone != null && (item.WhatsAppUserId == whatsAppUserId || item.PhoneNumber == phone) &&
                 (scopedId == null || item.BusinessScopedUserId == null))));
         var aliases = await contactBindings.ToListAsync(ct);
@@ -497,6 +502,7 @@ public sealed class WhatsAppLiveSupportService(
             BusinessScopedUserId = scopedId,
             PhoneNumber = phone,
             DisplayName = displayName,
+            IsGroup = identity.GroupJid is not null,
             LastInboundAt = providerTimestamp,
             CustomerServiceWindowExpiresAt = providerTimestamp.AddHours(24),
             Version = 1

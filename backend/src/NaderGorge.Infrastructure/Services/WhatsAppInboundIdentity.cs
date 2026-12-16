@@ -3,9 +3,10 @@ using NaderGorge.Application.Common;
 
 namespace NaderGorge.Infrastructure.Services;
 
-internal sealed record WhatsAppInboundIdentity(string? Phone, string? BusinessScopedUserId, string DisplayName)
+internal sealed record WhatsAppInboundIdentity(string? Phone, string? BusinessScopedUserId, string? ProfileName, string? Username, string? GroupJid = null)
 {
-    public string Address => Phone ?? BusinessScopedUserId!;
+    public string DisplayName => ProfileName ?? Username ?? LocalPhone ?? GroupJid ?? BusinessScopedUserId!;
+    public string Address => GroupJid ?? Phone ?? BusinessScopedUserId!;
     public string? LocalPhone => Phone is null ? null : Phone.StartsWith("20", StringComparison.Ordinal) && Phone.Length == 12 ? "0" + Phone[2..] : Phone;
 
     public static WhatsAppInboundIdentity? Read(JsonElement envelope, JsonElement message)
@@ -31,7 +32,21 @@ internal sealed record WhatsAppInboundIdentity(string? Phone, string? BusinessSc
         }
         if (phone is null && scopedId is null) return null;
         var profile = contact.ValueKind == JsonValueKind.Object && contact.TryGetProperty("profile", out var fields) ? fields : default;
-        return new(phone, scopedId, Text(profile, "name") ?? Text(profile, "username") ?? "عميل واتساب");
+        return new(phone, scopedId, ProfileText(profile, "name"), ProfileText(profile, "username"));
+    }
+
+    public static WhatsAppInboundIdentity? ReadManual(JsonElement envelope, JsonElement message)
+    {
+        var from = Text(message, "from");
+        return from is not null && System.Text.RegularExpressions.Regex.IsMatch(from, @"\A\d+(?:-\d+)?@g\.us\z")
+            ? new(null, null, ProfileText(message, "groupName"), null, from)
+            : Read(envelope, message);
+    }
+
+    private static string? ProfileText(JsonElement profile, string field)
+    {
+        var text = Text(profile, field)?.Trim();
+        return string.IsNullOrEmpty(text) ? null : text[..Math.Min(120, text.Length)];
     }
 
     private static string? Text(JsonElement element, string property) =>

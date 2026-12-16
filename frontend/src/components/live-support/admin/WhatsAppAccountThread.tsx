@@ -29,7 +29,7 @@ export function WhatsAppAccountThread({ chat, account }: { chat: WhatsAppWorkspa
       if (pending || document.hidden) return;
       pending = true;
       try {
-        const result = await liveSupportService.getStaffWhatsAppThreadMessages(chat.conversationId, undefined, controller.signal);
+        const result = await liveSupportService.getStaffWhatsAppThreadMessages(chat.conversationId, undefined, controller.signal, account.id);
         if (controller.signal.aborted) return;
         const nearBottom = !viewport.current || viewport.current.scrollHeight - viewport.current.scrollTop - viewport.current.clientHeight < 120;
         setMessages(previous => {
@@ -45,14 +45,14 @@ export function WhatsAppAccountThread({ chat, account }: { chat: WhatsAppWorkspa
     };
     void refresh(); const timer = window.setInterval(() => void refresh(), 5000);
     return () => { controller.abort(); olderController.current?.abort(); window.clearInterval(timer); };
-  }, [chat.conversationId, retry]);
+  }, [account.id, chat.conversationId, retry]);
 
   async function loadOlder() {
     if (!cursor || olderLoading) return;
     const controller = new AbortController(); olderController.current = controller;
     setOlderLoading(true);
     try {
-      const result = await liveSupportService.getStaffWhatsAppThreadMessages(chat.conversationId, cursor, controller.signal);
+      const result = await liveSupportService.getStaffWhatsAppThreadMessages(chat.conversationId, cursor, controller.signal, account.id);
       if (!controller.signal.aborted) {
         setMessages(previous => [...new Map([...result.items, ...previous].map(message => [message.id, message])).values()]);
         setCursor(result.nextCursor); setError('');
@@ -61,20 +61,21 @@ export function WhatsAppAccountThread({ chat, account }: { chat: WhatsAppWorkspa
     finally { if (!controller.signal.aborted) setOlderLoading(false); }
   }
   return <section className="flex min-w-0 flex-col" aria-label={`محادثة ${chat.displayName}`}>
-    <header className="border-b border-[var(--admin-border)] p-4"><h3 className="font-bold">{chat.displayName}</h3><bdi className="text-sm text-[var(--admin-muted)]">{chat.phoneNumber}</bdi><p className="mt-1 text-xs text-[var(--admin-muted)]">الرد يخرج من رقم {account.name} {lastUpdated && `· آخر تحديث ${lastUpdated}`}</p></header>
+    <header className="border-b border-[var(--admin-border)] p-4"><h3 className="font-bold">{chat.displayName}</h3><bdi className="text-sm text-[var(--admin-muted)]">{chat.phoneNumber}{chat.username && ` · @${chat.username.replace(/^@/, '')}`}</bdi><p className="mt-1 text-xs text-[var(--admin-muted)]">{chat.isArchivedHistory ? 'سجل سابق محفوظ لنفس الرقم' : `الرد يخرج من رقم ${account.name}`} {lastUpdated && `· آخر تحديث ${lastUpdated}`}</p></header>
     {error && <div role="alert" className="p-3 text-sm text-[var(--admin-danger)]">{error}<button type="button" className="mr-2 underline" onClick={() => setRetry(value => value + 1)}>إعادة المحاولة</button></div>}
     <div ref={viewport} className="h-[32rem] space-y-3 overflow-y-auto bg-[var(--admin-bg)] p-4">
       {cursor && <button type="button" disabled={olderLoading} className="mx-auto block min-h-11 rounded-xl border border-[var(--admin-border)] px-4 text-sm font-bold" onClick={() => void loadOlder()}>{olderLoading ? 'جارٍ التحميل…' : 'رسائل أقدم'}</button>}
       {loading ? <p role="status">جارٍ تحميل الرسائل…</p> : messages.filter(message => message.externalDeliveryStatus).map(message => {
         const outgoing = message.externalDeliveryStatus?.toLowerCase() !== 'received';
         return <article key={message.id} className={`w-fit max-w-[90%] overflow-hidden rounded-2xl border border-[var(--admin-border)] p-3 ${outgoing ? 'mr-auto bg-[var(--admin-card-strong)]' : 'ml-auto bg-[var(--admin-card)]'}`}>
-          <LiveSupportMessageContent message={message} audience="staff" staffWhatsAppThreadConversationId={chat.conversationId} />
+          {chat.isGroup && message.senderDisplayName && <p className="mb-1 text-xs font-bold text-[var(--admin-muted)]">{message.senderDisplayName}</p>}
+          <LiveSupportMessageContent message={message} audience="staff" staffWhatsAppThreadConversationId={message.conversationId} />
           <LiveSupportMessageMeta message={message} audience="staff" />
         </article>;
       })}
       {!loading && !messages.length && !error && <p className="text-sm text-[var(--admin-muted)]">لا توجد رسائل متاحة.</p>}
     </div>
-    <form className="space-y-2 border-t border-[var(--admin-border)] p-4" onSubmit={event => {
+    {chat.isArchivedHistory ? <p className="border-t border-[var(--admin-border)] p-4 text-sm text-[var(--admin-muted)]">السجل القديم متاح للقراءة. الرد يتاح من محادثة هذا الشخص بعد مزامنتها مع التاب الحالي.</p> : <form className="space-y-2 border-t border-[var(--admin-border)] p-4" onSubmit={event => {
       event.preventDefault(); if (sending || !draft.trim() || account.status !== 'Connected' || !account.isEnabled) return;
       const content = draft.trim();
       if (!pendingSend.current || pendingSend.current.content !== content) pendingSend.current = { id: createClientId(), content };
@@ -92,6 +93,6 @@ export function WhatsAppAccountThread({ chat, account }: { chat: WhatsAppWorkspa
       <textarea id={`whatsapp-draft-${chat.conversationId}`} value={draft} onChange={event => setDraft(event.target.value)} disabled={sending} maxLength={4000} rows={3} placeholder="اكتب رسالتك…" className="w-full resize-y rounded-xl border border-[var(--admin-border)] bg-[var(--admin-card)] p-3 text-sm disabled:opacity-50" />
       <div className="flex items-center justify-between gap-3"><p className="text-xs text-[var(--admin-muted)]">{account.status === 'Connected' && account.isEnabled ? `إرسال يدوي من ${account.phoneNumber || account.name}` : 'أعد ربط الرقم قبل الإرسال.'}</p><button type="submit" disabled={sending || !draft.trim() || account.status !== 'Connected' || !account.isEnabled} className="min-h-11 rounded-xl bg-[var(--admin-primary)] px-5 text-sm font-bold text-[var(--admin-primary-contrast)] disabled:opacity-50">{sending ? 'جارٍ الإرسال…' : 'إرسال'}</button></div>
       {sendError && <p role="alert" className="text-sm text-[var(--admin-danger)]">{sendError}</p>}
-    </form>
+    </form>}
   </section>;
 }

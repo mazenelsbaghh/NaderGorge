@@ -1,9 +1,11 @@
-import makeWASocket, { DisconnectReason, normalizeMessageContent, jidNormalizedUser, type WASocket, type WAMessage } from '@whiskeysockets/baileys';
+import makeWASocket, { DisconnectReason, normalizeMessageContent, jidNormalizedUser, type Chat, type Contact, type WASocket, type WAMessage } from '@whiskeysockets/baileys';
 import { pino } from 'pino';
 import QRCode from 'qrcode';
 import type { Pool } from 'pg';
 import { BaileysStateStore } from './store.js';
 import { currentWhatsAppVersion, whatsAppBrowser } from './version.js';
+import { whatsAppContact, type WhatsAppContactProfile } from './contacts.js';
+import { whatsAppChat, type WhatsAppChatProfile } from './chats.js';
 
 const logger = pino({ level: 'silent' });
 type Session = { accountId: string; socket: WASocket; state: string; qr?: string; qrExpiresAt?: number; stopped: boolean; retries: number; lastProgressAt: number };
@@ -13,6 +15,8 @@ export class BaileysSessions {
   private readonly sessions = new Map<string, Session>();
   private readonly starting = new Map<string, Promise<Session>>();
   private readonly reconnectTimers = new Map<string, NodeJS.Timeout>();
+  private readonly contactProfiles = new Map<string, Map<string, WhatsAppContactProfile>>();
+  private readonly chatProfiles = new Map<string, Map<string, WhatsAppChatProfile>>();
   private closed = false;
   constructor(private readonly pool: Pool, private readonly store: BaileysStateStore) {}
 
@@ -40,14 +44,14 @@ export class BaileysSessions {
   }
 
   private async open(sessionId: string): Promise<Session> {
-    const accounts = await this.pool.query<{ Id: string }>('SELECT "Id" FROM live_support_whatsapp_accounts WHERE "InstanceName"=$1 AND "Status"<>\'Archived\'', [sessionId]);
+    const accounts = await this.pool.query<{ Id: string; ManualOnly: boolean }>('SELECT "Id","ManualOnly" FROM live_support_whatsapp_accounts WHERE "InstanceName"=$1 AND "Status"<>\'Archived\'', [sessionId]);
     const account = accounts.rows[0];
     if (!account) throw new Error('Unknown account');
     const version = await currentWhatsAppVersion();
     const auth = await this.store.auth(account.Id);
     const socket = makeWASocket({ version, auth: auth.state, logger, markOnlineOnConnect: false,
       syncFullHistory: true, browser: whatsAppBrowser, emitOwnEvents: false,
-      shouldIgnoreJid: jid => jid.endsWith('@g.us') || jid.endsWith('@broadcast') || jid.endsWith('@newsletter') });
+      shouldIgnoreJid: jid => !account.ManualOnly && jid.endsWith('@g.us') || jid.endsWith('@broadcast') || jid.endsWith('@newsletter') });
     const session: Session = { accountId: account.Id, socket, state: 'connecting', stopped: false,
       retries: this.sessions.get(sessionId)?.retries ?? 0, lastProgressAt: Date.now() };
     this.sessions.set(sessionId, session);
@@ -70,6 +74,18 @@ export class BaileysSessions {
           }
         }
         catch (error) { this.recoverSession(sessionId, session, error, 'connection'); return; }
+      }
+      const contacts = [...events['messaging-history.set']?.contacts ?? [], ...events['contacts.upsert'] ?? [],
+        ...events['contacts.update']?.filter((contact): contact is Contact => typeof contact.id === 'string') ?? []];
+      if (contacts.length) {
+        try { await this.rememberContacts(sessionId, session, contacts); }
+        catch (error) { this.recoverSession(sessionId, session, error, 'contacts'); return; }
+      }
+      const chats = [...events['messaging-history.set']?.chats ?? [], ...events['chats.upsert'] ?? [], ...events['chats.update'] ?? [],
+        ...events['groups.update']?.flatMap(group => group.id ? [{ id: group.id, name: group.subject ?? null }] : []) ?? []];
+      if (chats.length && await this.store.manualOnly(session.accountId)) {
+        try { await this.rememberChats(sessionId, session, chats); }
+        catch (error) { this.recoverSession(sessionId, session, error, 'chats'); return; }
       }
       for (const message of events['messaging-history.set']?.messages ?? []) {
         try { await this.receive(sessionId, session, message, true); }
@@ -110,6 +126,8 @@ export class BaileysSessions {
     session.state = state;
     if (state === 'open' || state === 'close') { delete session.qr; delete session.qrExpiresAt; }
     await this.store.enqueue(session.accountId, { sessionId, event: 'connection', data: { state, wuid: session.socket.user?.id } });
+    if (state === 'open' && await this.store.manualOnly(session.accountId))
+      void this.synchronizeChats(sessionId, session).catch(error => this.logFailure('chat-sync', error));
     if (state !== 'close' || session.stopped || this.closed) return;
     const status = (error as { output?: { statusCode?: number } } | undefined)?.output?.statusCode;
     console.error(`[Baileys] connection closed status=${status ?? 'unknown'}.`);
@@ -123,14 +141,67 @@ export class BaileysSessions {
 
   private async receive(sessionId: string, session: Session, message: WAMessage, history = false): Promise<void> {
     const jid = message.key.remoteJid;
-    if (!message.message || !jid || jid.endsWith('@g.us') || jid.endsWith('@broadcast') || jid.endsWith('@newsletter')) return;
+    if (!message.message || !jid || jid.endsWith('@broadcast') || jid.endsWith('@newsletter')) return;
+    if (jid.endsWith('@g.us') && !await this.store.manualOnly(session.accountId)) return;
     const content = normalizeMessageContent(message.message);
+    const contacts = this.contactProfiles.get(sessionId);
+    const profile = contacts?.get(message.key.remoteJidAlt ?? '') ?? contacts?.get(jidNormalizedUser(jid));
     await this.store.enqueue(session.accountId, { sessionId, event: 'message', history: history || await this.store.manualOnly(session.accountId), data: {
-      ...message, message: content, messageTimestamp: message.messageTimestamp?.toString() } });
+      ...message, contactName: profile?.name, contactUsername: profile?.username, groupName: this.chatProfiles.get(sessionId)?.get(jid)?.name,
+      message: content, messageTimestamp: message.messageTimestamp?.toString() } });
+  }
+
+  private async rememberContacts(sessionId: string, session: Session, contacts: Contact[]): Promise<void> {
+    const profiles = this.contactProfiles.get(sessionId) ?? new Map<string, WhatsAppContactProfile>();
+    this.contactProfiles.set(sessionId, profiles);
+    const updates: ({ phone: string } & WhatsAppContactProfile)[] = [];
+    for (const contact of contacts) {
+      const { aliases, phone, profile } = whatsAppContact(contact);
+      for (const alias of aliases) {
+        const previous = profiles.get(alias);
+        profiles.set(alias, { name: profile.name ?? previous?.name, username: profile.username ?? previous?.username });
+      }
+      if (phone && (profile.name || profile.username)) updates.push({ phone, ...profile });
+    }
+    for (let offset = 0; offset < updates.length; offset += 500)
+      await this.store.enqueue(session.accountId, { sessionId, event: 'contacts', data: updates.slice(offset, offset + 500) });
+  }
+
+  private async rememberChats(sessionId: string, session: Session, chats: Partial<Chat>[]): Promise<void> {
+    const profiles = this.chatProfiles.get(sessionId) ?? new Map<string, WhatsAppChatProfile>();
+    this.chatProfiles.set(sessionId, profiles);
+    const updates: WhatsAppChatProfile[] = [];
+    for (const chat of chats) {
+      const profile = whatsAppChat(chat);
+      if (!profile) continue;
+      const merged = { ...profiles.get(profile.id), ...profile };
+      profiles.set(profile.id, merged);
+      if (profile.id.endsWith('@lid'))
+        await this.store.enqueue(session.accountId, { sessionId, event: 'chats', data: [merged] });
+      else updates.push(merged);
+    }
+    for (let offset = 0; offset < updates.length; offset += 500)
+      await this.store.enqueue(session.accountId, { sessionId, event: 'chats', data: updates.slice(offset, offset + 500) });
+  }
+
+  private async synchronizeChats(sessionId: string, session: Session): Promise<void> {
+    const groups = await session.socket.groupFetchAllParticipating();
+    if (session.stopped) return;
+    await this.rememberChats(sessionId, session, Object.values(groups).map(group => ({ id: group.id, name: group.subject })));
+    await session.socket.resyncAppState(['regular_low'], true);
   }
 
   async prepareCallback(payload: unknown): Promise<unknown> {
     const callback = payload as { sessionId?: string; event?: string; data?: WAMessage };
+    if (callback.event === 'chats' && callback.sessionId && Array.isArray(callback.data)) {
+      for (const chat of callback.data as WhatsAppChatProfile[]) {
+        if (!chat.id.endsWith('@lid')) continue;
+        const phone = await this.sessions.get(callback.sessionId)?.socket.signalRepository.lidMapping.getPNForLID(chat.id);
+        if (!phone) throw new Error('Phone mapping pending');
+        chat.id = phone.split('@')[0]!;
+      }
+      return payload;
+    }
     if (callback.event !== 'message' || !callback.sessionId || !callback.data?.key) return payload;
     const message = callback.data;
     const jid = message.key.remoteJid;
@@ -190,12 +261,16 @@ export class BaileysSessions {
     }
     catch (error) { session.stopped = false; throw error; }
     await this.store.clear(session.accountId);
+    this.contactProfiles.delete(sessionId);
+    this.chatProfiles.delete(sessionId);
     session.state = 'close';
     delete session.qr; delete session.qrExpiresAt;
   }
 
   close(): void {
     this.closed = true;
+    this.contactProfiles.clear();
+    this.chatProfiles.clear();
     for (const timer of this.reconnectTimers.values()) clearTimeout(timer);
     this.reconnectTimers.clear();
     for (const session of this.sessions.values()) { session.stopped = true; session.socket.end(new Error('Bridge stopped')); }
@@ -249,6 +324,7 @@ export function connectionSnapshot(
 }
 
 export function contactJid(number: unknown): string {
+  if (typeof number === 'string' && /^\d+(?:-\d+)?@g\.us$/.test(number) && number.length <= 135) return number;
   if (typeof number !== 'string' || !/^\d{7,15}$/.test(number)) throw new Error('Invalid recipient');
   return jidNormalizedUser(`${number}@s.whatsapp.net`);
 }

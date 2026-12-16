@@ -48,13 +48,18 @@ public sealed class WhatsAppMonitorWorkspacePostgresTests
         await webhook.ReceiveAsync(inbound, default); await webhook.ReceiveAsync(inbound, default);
         await webhook.ReceiveAsync(Payload(accountRows[first.Id].InstanceName, "first-out", "201099999999", true, now + 60), default);
         await webhook.ReceiveAsync(Payload(accountRows[second.Id].InstanceName, "other-account", "201099999999", false, now), default);
+        await webhook.ReceiveAsync(JsonSerializer.SerializeToElement(new { sessionId = accountRows[first.Id].InstanceName, @event = "contacts",
+            data = new[] { new { phone = "201099999999", name = "اسم المتصل", username = "caller_alias" } } }), default);
         Assert.Equal(3, await db.LiveSupportMessages.CountAsync());
         Assert.Equal(2, await db.LiveSupportConversations.CountAsync());
         Assert.All(await db.LiveSupportConversations.ToListAsync(), row => Assert.Equal(LiveSupportConversationStatus.Closed, row.Status));
         Assert.Empty(await db.LiveSupportQueueEntries.ToListAsync());
         Assert.DoesNotContain(await db.LiveSupportWhatsAppMessages.ToListAsync(), row => row.Direction == "Outbound" && row.Status == "Queued");
         var chats = await accounts.ChatsAsync(new(first.Id, null), default);
-        var chat = Assert.Single(chats.Items); Assert.Equal("عميل الاختبار", chat.DisplayName);
+        var chat = Assert.Single(chats.Items); Assert.Equal("اسم المتصل", chat.DisplayName); Assert.Equal("caller_alias", chat.Username);
+        Assert.Single((await accounts.ChatsAsync(new(first.Id, "@CALLER_ALIAS"), default)).Items);
+        Assert.Equal("عميل الاختبار", Assert.Single((await accounts.ChatsAsync(new(second.Id, null), default)).Items).DisplayName);
+        Assert.Null(Assert.Single((await accounts.ChatsAsync(new(second.Id, null), default)).Items).Username);
         Assert.Equal(DateTimeOffset.FromUnixTimeSeconds(now + 60).UtcDateTime, chat.LastMessageAt);
         var thread = await live.GetStaffWhatsAppThreadAsync(new(admin.Id, true, chat.ConversationId, 50, null), default);
         Assert.Equal(2, thread.Items.Count);
@@ -88,7 +93,7 @@ public sealed class WhatsAppMonitorWorkspacePostgresTests
         db.LiveSupportConversations.Add(extra); duplicate.ConversationId = extra.Id;
         db.LiveSupportWhatsAppBindings.Add(duplicate); await db.SaveChangesAsync();
         Assert.Single((await accounts.ChatsAsync(new(first.Id, null), default)).Items);
-        for (var index = 0; index < 51; index++)
+        for (var index = 0; index < 101; index++)
         {
             var pageConversation = new LiveSupportConversation { GuestSessionId = binding.GuestSessionId,
                 ParticipantType = LiveSupportParticipantType.Guest, Status = LiveSupportConversationStatus.Closed,
@@ -102,11 +107,57 @@ public sealed class WhatsAppMonitorWorkspacePostgresTests
         await db.SaveChangesAsync();
         var pageOne = await accounts.ChatsAsync(new(first.Id, null), default);
         var pageTwo = await accounts.ChatsAsync(new(first.Id, null, 2), default);
-        Assert.Equal(50, pageOne.Items.Count); Assert.True(pageOne.HasMore);
+        Assert.Equal(100, pageOne.Items.Count); Assert.True(pageOne.HasMore);
         Assert.Equal(2, pageTwo.Items.Count); Assert.False(pageTwo.HasMore);
+        Assert.All(pageOne.Items.Zip(pageOne.Items.Skip(1)), pair => Assert.True(pair.First.LastMessageAt >= pair.Second.LastMessageAt));
         Assert.Empty(pageOne.Items.Select(row => row.ConversationId).Intersect(pageTwo.Items.Select(row => row.ConversationId)));
-        Assert.Single((await accounts.ChatsAsync(new(first.Id, "01000000050"), default)).Items);
+        Assert.Single((await accounts.ChatsAsync(new(first.Id, "01000000100"), default)).Items);
 
+    }
+
+    [Fact]
+    public async Task Manual_groups_and_pinned_chats_keep_provider_order_and_sender_names_without_support_automation()
+    {
+        await using var fixture = await PostgresAdminAIFixture.CreateAsync();
+        await using var db = fixture.CreateDbContext(); await db.Database.MigrateAsync();
+        var admin = new User { FullName = "أدمن الاختبار", PhoneNumber = "01011111111", PasswordHash = "test" };
+        db.Users.Add(admin); await db.SaveChangesAsync();
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> {
+            ["Baileys:BaseUrl"] = "https://unused.test", ["Baileys:ApiKey"] = "test" }).Build();
+        var accounts = new BaileysAccountService(db, new BaileysWhatsAppClient(new HttpClient(), config));
+        var manual = await accounts.CreateAsync(admin.Id, "313", default, true);
+        var normal = await accounts.CreateAsync(admin.Id, "دعم", default);
+        var rows = await db.LiveSupportWhatsAppAccounts.ToDictionaryAsync(row => row.Id);
+        var live = new LiveSupportService(db, new EnabledSettings());
+        var support = new WhatsAppLiveSupportService(db, live, new NoAttachments(),
+            new WhatsAppCloudService(new HttpClient(), config, NullLogger<WhatsAppCloudService>.Instance),
+            new LiveSupportEventWriter(db), config, new StubWhatsAppCampaignService());
+        var webhook = new BaileysWebhookService(db, support);
+        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        var metadata = JsonSerializer.SerializeToElement(new { sessionId = rows[manual.Id].InstanceName, @event = "chats", data = new object[] {
+            new { id = "120363999999@g.us", name = "جروب المراجعة", pinned = 200, timestamp = now - 86400 },
+            new { id = "201099999999", name = "محادثة أحدث", pinned = 0, timestamp = now } } });
+        await webhook.ReceiveAsync(metadata, default);
+        var chats = await accounts.ChatsAsync(new(manual.Id, null), default);
+        Assert.Equal(2, chats.Items.Count); Assert.True(chats.Items[0].IsPinned); Assert.True(chats.Items[0].IsGroup);
+        Assert.Equal("جروب المراجعة", chats.Items[0].DisplayName);
+        JsonElement GroupMessage(string instance) => JsonSerializer.SerializeToElement(new { sessionId = instance, @event = "message", history = true,
+            data = new { key = new { remoteJid = "120363999999@g.us", participant = "201088888888@s.whatsapp.net", id = "group-1", fromMe = false },
+                groupName = "جروب المراجعة", pushName = "طالب الجروب", message = new { conversation = "جملة قديمة من الجروب" }, messageTimestamp = now.ToString() } });
+        await webhook.ReceiveAsync(GroupMessage(rows[manual.Id].InstanceName), default);
+        await webhook.ReceiveAsync(GroupMessage(rows[manual.Id].InstanceName), default);
+        await webhook.ReceiveAsync(GroupMessage(rows[normal.Id].InstanceName), default);
+        Assert.Single(await db.LiveSupportMessages.ToListAsync());
+        var thread = await live.GetStaffWhatsAppThreadAsync(new(admin.Id, true, chats.Items[0].ConversationId, 50, null, manual.Id), default);
+        Assert.Equal("طالب الجروب", Assert.Single(thread.Items).SenderDisplayName);
+        Assert.Single((await accounts.ChatsAsync(new(manual.Id, "جملة قديمة من الجروب"), default)).Items);
+        Assert.Empty((await accounts.ChatsAsync(new(normal.Id, null), default)).Items);
+        Assert.Empty(await db.LiveSupportQueueEntries.ToListAsync());
+        Assert.All(await db.LiveSupportConversations.ToListAsync(), conversation => Assert.Equal(LiveSupportConversationStatus.Closed, conversation.Status));
+        await webhook.ReceiveAsync(JsonSerializer.SerializeToElement(new { sessionId = rows[manual.Id].InstanceName, @event = "chats",
+            data = new[] { new { id = "120363999999@g.us", pinned = 0 } } }), default);
+        Assert.False((await accounts.ChatsAsync(new(manual.Id, "جروب المراجعة"), default)).Items[0].IsPinned);
+        Assert.Equal(2, await db.LiveSupportConversations.CountAsync());
     }
 
     [Fact]

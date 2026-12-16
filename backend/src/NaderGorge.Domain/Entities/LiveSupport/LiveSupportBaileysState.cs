@@ -11,6 +11,7 @@ public sealed class LiveSupportBaileysAuth : BaseEntity
 
 public sealed class LiveSupportBaileysCallback : BaseEntity
 {
+    public string? EventType { get; set; }
     public Guid AccountId { get; set; }
     public string Ciphertext { get; set; } = string.Empty;
     public int Attempts { get; set; }

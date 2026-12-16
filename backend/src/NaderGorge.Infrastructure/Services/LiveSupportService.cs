@@ -496,12 +496,15 @@ public sealed partial class LiveSupportService(
         LiveSupportStaffWhatsAppThreadQuery request,
         CancellationToken ct)
     {
+        if (request.ReceivingAccountId.HasValue && !request.IsAdmin)
+            throw new LiveSupportException(LiveSupportErrorCodes.Forbidden, "سجل أرقام الإدارة متاح للأدمن فقط.");
         var whatsAppUserId = await RequireStaffWhatsAppUserIdAsync(
             request.StaffUserId, request.IsAdmin, request.ConversationId, ct);
         if (!request.IsAdmin)
             await AcknowledgeParticipantMessagesAsync(request.ConversationId, ct);
-        var conversationIds = await GetWhatsAppConversationIdsAsync(
-            whatsAppUserId, request.ConversationId, request.IsAdmin, ct);
+        var conversationIds = request.ReceivingAccountId is { } accountId
+            ? await WhatsAppAccountHistory.ConversationIdsAsync(_db, accountId, request.ConversationId, ct)
+            : await GetWhatsAppConversationIdsAsync(whatsAppUserId, request.ConversationId, request.IsAdmin, ct);
         var take = Math.Clamp(request.PageSize, 1, 100);
         var rows = await LoadWhatsAppThreadMessagesAsync(conversationIds, take, request.Cursor, ct);
         var hasMore = rows.Count > take;
@@ -2630,10 +2633,10 @@ public sealed partial class LiveSupportService(
                 .ToDictionaryAsync(x => x.Id, x => x.FullName, ct);
         var messageIds = messages.Select(message => message.Id).ToArray();
         var whatsAppDeliveryStatuses = messageIds.Length == 0
-            ? new Dictionary<Guid, string>()
+            ? new Dictionary<Guid, WhatsAppMessageIdentity>()
             : await _db.LiveSupportWhatsAppMessages.AsNoTracking()
                 .Where(delivery => delivery.LiveSupportMessageId.HasValue && messageIds.Contains(delivery.LiveSupportMessageId.Value))
-                .ToDictionaryAsync(delivery => delivery.LiveSupportMessageId!.Value, delivery => delivery.Status, ct);
+                .ToDictionaryAsync(delivery => delivery.LiveSupportMessageId!.Value, delivery => new WhatsAppMessageIdentity(delivery.Status, delivery.SenderDisplayName), ct);
         var messengerDeliveryStatuses = messageIds.Length == 0
             ? new Dictionary<Guid, string>()
             : await _db.LiveSupportMessengerMessages.AsNoTracking()
@@ -2643,14 +2646,16 @@ public sealed partial class LiveSupportService(
         return messages.Select(message =>
         {
             var dto = ToDto(message);
-            if (messengerDeliveryStatuses.TryGetValue(message.Id, out var deliveryStatus) ||
-                whatsAppDeliveryStatuses.TryGetValue(message.Id, out deliveryStatus))
+            if (messengerDeliveryStatuses.TryGetValue(message.Id, out var deliveryStatus))
                 dto = dto with { ExternalDeliveryStatus = deliveryStatus };
+            else if (whatsAppDeliveryStatuses.TryGetValue(message.Id, out var whatsAppIdentity))
+                dto = dto with { ExternalDeliveryStatus = whatsAppIdentity.Status, SenderDisplayName = whatsAppIdentity.Name ?? dto.SenderDisplayName };
             return message.SenderUserId.HasValue && names.TryGetValue(message.SenderUserId.Value, out var name)
                 ? dto with { SenderDisplayName = name }
                 : dto;
         }).ToList();
     }
+    private sealed record WhatsAppMessageIdentity(string Status, string? Name);
     private static bool IsTerminal(LiveSupportConversationStatus s) => s is LiveSupportConversationStatus.Closed or LiveSupportConversationStatus.Abandoned;
     private static void EnsureWhatsAppWindowOpen(LiveSupportWhatsAppBinding? binding)
     {

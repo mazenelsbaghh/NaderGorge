@@ -4,7 +4,7 @@ import { chromium, expect } from '@playwright/test';
 
 const accountA = { id: '74000000-0000-0000-0000-000000000001', name: 'رقم الإدارة', phoneNumber: '201011111111', status: 'Connected', isEnabled: true, manualOnly: true };
 const accountB = { ...accountA, id: '74000000-0000-0000-0000-000000000002', name: 'رقم السنتر' };
-async function prepare(page) {
+async function prepare(page, chatCount = 1) {
   const user = { id: '74000000-0000-0000-0000-000000000099', fullName: 'أدمن الاختبار', roles: ['Admin'], permissions: [], profileComplete: true, allowedDomains: ['admin'], allowedNavbarItems: [], authorizationVersion: 1 };
   await page.addInitScript(account => { localStorage.setItem('accessToken', 'synthetic-admin-token'); localStorage.setItem('user', JSON.stringify(account)); }, user);
   const accounts = [accountA, accountB]; const writes = [];
@@ -17,10 +17,20 @@ async function prepare(page) {
     if (path.endsWith('/chats')) {
       const id = path.includes(accountA.id) ? 'contact-a' : 'contact-b';
       response = { items: [{ conversationId: id, displayName: id === 'contact-a' ? 'عميل الإدارة' : 'عميل السنتر', phoneNumber: '01099999999', lastMessageAt: '2026-12-16T10:00:00Z', preview: 'رسالة اختبار' }], hasMore: false };
+      if (chatCount > 1) {
+        const secondPage = new URL(request.url()).searchParams.get('page') === '2';
+        response = { items: Array.from({ length: secondPage ? 1 : chatCount }, (_, index) => ({
+          conversationId: `contact-a-${secondPage ? 100 : index}`, displayName: `عميل محفوظ ${secondPage ? 100 : index}`,
+          phoneNumber: `010${String(secondPage ? 100 : index).padStart(8, '0')}`, lastMessageAt: '2026-12-16T10:00:00Z',
+          preview: 'سجل محفوظ', isArchivedHistory: !secondPage && index === 99,
+          username: !secondPage && index === 99 ? 'saved_user' : null,
+          isGroup: !secondPage && index === 0, isPinned: !secondPage && index === 0,
+        })), hasMore: !secondPage };
+      }
     }
     if (path.endsWith('/whatsapp-thread/messages')) {
       const id = path.includes('contact-a') ? 'a' : 'b';
-      response = { items: [{ id, conversationId: `contact-${id}`, senderType: 'Guest', type: 'Text', content: `محتوى الرقم ${id}`, sentAt: '2026-12-16T10:00:00Z', externalDeliveryStatus: 'received' }] };
+      response = { items: [{ id, conversationId: `contact-${id}`, senderType: 'Guest', senderDisplayName: 'مرسل من الجروب', type: 'Text', content: `محتوى الرقم ${id}`, sentAt: '2026-12-16T10:00:00Z', externalDeliveryStatus: 'received' }] };
     }
     if (request.method() === 'DELETE' && path.includes('/connections/whatsapp/')) {
       writes.push(path);
@@ -57,6 +67,37 @@ test('shared number tabs isolate messages and remain after reload with manual se
     await expect(page.locator('article').filter({ hasText: 'رد يدوي تجريبي' })).toBeVisible();
     assert.equal(writes[0], `/api/live-support/connections/whatsapp/${accountB.id}/chats/contact-b/messages`);
     await page.reload(); await expect(page.getByRole('button', { name: /رقم السنتر/ }).first()).toBeVisible();
+  } finally { await browser.close(); }
+});
+
+test('one page shows 100 contacts and saved history is read under the selected receiving account without a send composer', { timeout: 120000 }, async () => {
+  const browser = await chromium.launch({ channel: 'chrome' });
+  try {
+    const page = await browser.newPage(); const threadScopes = []; const searches = [];
+    page.on('request', request => {
+      const url = new URL(request.url());
+      if (url.pathname.endsWith('/whatsapp-thread/messages')) threadScopes.push(url.searchParams.get('receivingAccountId'));
+      if (url.pathname.endsWith('/chats')) searches.push(url.searchParams.get('search'));
+    });
+    const writes = await prepare(page, 100);
+    const contacts = page.getByRole('complementary');
+    await expect(contacts.getByRole('list').getByRole('button')).toHaveCount(100);
+    await expect(contacts.getByText('مثبّتة · جروب', { exact: true })).toBeVisible();
+    await contacts.getByRole('button', { name: /عميل محفوظ 0 / }).click();
+    await expect(page.getByText('مرسل من الجروب', { exact: true })).toBeVisible();
+    await contacts.getByRole('button', { name: /عميل محفوظ 99/ }).click();
+    await expect(page.getByRole('heading', { name: 'عميل محفوظ 99', exact: true })).toBeVisible();
+    await expect(contacts.getByText('@saved_user', { exact: true })).toBeVisible();
+    await expect(page.locator('article').filter({ hasText: 'محتوى الرقم a' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'إرسال', exact: true })).toHaveCount(0);
+    assert.ok(threadScopes.length > 0); assert.ok(threadScopes.every(id => id === accountA.id));
+    assert.deepEqual(writes, []);
+    await contacts.getByRole('button', { name: 'التالي', exact: true }).click();
+    await expect(contacts.getByRole('list').getByRole('button')).toHaveCount(1);
+    await expect(contacts.getByRole('button', { name: /عميل محفوظ 100/ })).toBeVisible();
+    await contacts.getByRole('textbox', { name: 'بحث المحادثات' }).fill('جملة قديمة داخل الرسائل');
+    await expect(contacts.getByRole('list').getByRole('button')).toHaveCount(100);
+    assert.equal(searches.at(-1), 'جملة قديمة داخل الرسائل');
   } finally { await browser.close(); }
 });
 

@@ -121,11 +121,11 @@ public sealed class LiveSupportStaffController(ILiveSupportService service, ILiv
     }
 
     [HttpGet("conversations/{conversationId:guid}/whatsapp-thread/messages")]
-    public async Task<IActionResult> WhatsAppThreadMessages(Guid conversationId, [FromQuery] int pageSize = 50, [FromQuery] string? cursor = null, CancellationToken ct = default)
+    public async Task<IActionResult> WhatsAppThreadMessages(Guid conversationId, [FromQuery] int pageSize = 50, [FromQuery] string? cursor = null, CancellationToken ct = default, [FromQuery] Guid? receivingAccountId = null)
     {
         try
         {
-            var query = new LiveSupportStaffWhatsAppThreadQuery(UserId(), User.IsInRole("Admin"), conversationId, pageSize, cursor);
+            var query = new LiveSupportStaffWhatsAppThreadQuery(UserId(), User.IsInRole("Admin"), conversationId, pageSize, cursor, receivingAccountId);
             return Ok(ApiResponse<LiveSupportWhatsAppThreadPageDto>.Ok(await _service.GetStaffWhatsAppThreadAsync(query, ct)));
         }
         catch (LiveSupportException ex) { return Error(ex); }
