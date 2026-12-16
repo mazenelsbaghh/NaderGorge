@@ -79,6 +79,13 @@ export class BaileysStateStore {
     return { state, saveCreds: () => this.persist(accountId, [['creds', creds]]) };
   }
 
+  async manualOnly(accountId: string): Promise<boolean> {
+    const result = await this.pool.query<{ ManualOnly: boolean }>(
+      'SELECT "ManualOnly" FROM live_support_whatsapp_accounts WHERE "Id"=$1', [accountId]);
+    if (!result.rows[0]) throw new Error('WhatsApp account not found');
+    return result.rows[0].ManualOnly;
+  }
+
   async clear(accountId: string): Promise<void> {
     await this.writes.get(accountId);
     await this.pool.query('DELETE FROM live_support_baileys_auth WHERE "AccountId"=$1', [accountId]);

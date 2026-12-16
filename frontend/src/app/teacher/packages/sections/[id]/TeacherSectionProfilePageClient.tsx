@@ -7,6 +7,7 @@ import { AdminPageSkeleton, AdminTabBar, AdminTab, ContentImageUpload, EntityOve
 import { TeacherPage } from "@/components/teacher/TeacherShellChrome";
 import { ContentHierarchyPanel, HierarchyItem } from "@/components/admin/ContentHierarchyPanel";
 import { adminService } from "@/services/admin-service";
+import { teacherService } from "@/services/teacher-service";
 import { contentService, LessonSummaryDto } from "@/services/content-service";
 import toast from "react-hot-toast";
 import NeumorphButton from "@/components/ui/neumorph-button";
@@ -85,6 +86,10 @@ export default function TeacherSectionProfilePageClient(props: { params: { id: s
     price: l.price,
     subtitle: l.summary || undefined,
     href: `/teacher/packages/lessons/${l.id}`,
+    archiveMode: l.archiveMode,
+    archivedAt: l.archivedAt,
+    subscriberCutoffUtc: l.subscriberCutoffUtc,
+    archiveTargetType: 'Lesson',
   }));
   const parentHref = section.isDirect
     ? `/teacher/packages/packages/${section.packageId}`
@@ -145,6 +150,8 @@ export default function TeacherSectionProfilePageClient(props: { params: { id: s
               await loadLessons();
             }}
             onRetry={loadLessons}
+            onArchive={teacherService.setLessonArchiveState}
+            onArchiveChanged={loadLessons}
           />
         </div>
       )}

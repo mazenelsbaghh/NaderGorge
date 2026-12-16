@@ -51,10 +51,10 @@ public sealed class BaileysWebhookService(IAppDbContext db, WhatsAppLiveSupportS
             if (normalized is null) continue;
             var contact = JsonSerializer.SerializeToElement(new
             {
-                contacts = new[] { new { profile = new { name = normalized.Value.GetProperty("fromMe").GetBoolean() ? null : BaileysWhatsAppClient.Text(message, "pushName") } } }
+                contacts = new[] { new { wa_id = normalized.Value.GetProperty("from").GetString(), profile = new { name = normalized.Value.GetProperty("fromMe").GetBoolean() ? null : BaileysWhatsAppClient.Text(message, "pushName") } } }
             });
             await support.IngestAsync(contact, normalized.Value, ct, account, message,
-                payload.TryGetProperty("history", out var history) && history.ValueKind == JsonValueKind.True);
+                account.ManualOnly || (payload.TryGetProperty("history", out var history) && history.ValueKind == JsonValueKind.True));
         }
     }
 

@@ -124,7 +124,7 @@ export class BaileysSessions {
     const jid = message.key.remoteJid;
     if (!message.message || !jid || jid.endsWith('@g.us') || jid.endsWith('@broadcast') || jid.endsWith('@newsletter')) return;
     const content = normalizeMessageContent(message.message);
-    await this.store.enqueue(session.accountId, { sessionId, event: 'message', history, data: {
+    await this.store.enqueue(session.accountId, { sessionId, event: 'message', history: history || await this.store.manualOnly(session.accountId), data: {
       ...message, message: content, messageTimestamp: message.messageTimestamp?.toString() } });
   }
 

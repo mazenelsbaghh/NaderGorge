@@ -168,6 +168,7 @@ export type AdminShellRoute =
   | '/assistant/crm'
   | '/admin/reports'
   | '/admin/media'
+  | '/admin/whatsapp'
   | '/admin/live-support'
   | '/admin/live-support/ratings'
   | '/admin/live-support/ai'
@@ -564,6 +565,7 @@ const navItems: AdminNavItem[] = [
     icon: AlertTriangle,
     permission: 'payments.manage',
   },
+  { href: '/admin/whatsapp', label: 'واتساب', icon: MessageSquareText, adminOnly: true },
   {
     href: '/admin/live-support',
     label: 'CRM واتساب والدعم',
@@ -733,7 +735,7 @@ const GROUP_CONFIG = [
     id: 'crm_chat',
     label: 'الاتصال والتواصل',
     icon: PhoneCall,
-    hrefs: ['/admin/crm', '/assistant/crm', '/admin/chat', '/admin/live-support', '/admin/live-support/ratings', '/admin/live-support/ai'],
+    hrefs: ['/admin/crm', '/assistant/crm', '/admin/chat', '/admin/whatsapp', '/admin/live-support', '/admin/live-support/ratings', '/admin/live-support/ai'],
   },
   {
     id: 'reports',

@@ -17,6 +17,7 @@ type Props = {
   archiveMode?: ContentArchiveMode;
   subscriberCutoffUtc?: string | null;
   onChanged?: () => void | Promise<void>;
+  onArchive?: (mode: ContentArchiveMode, options: { freezeExistingSubscribers?: boolean }) => Promise<void>;
   compact?: boolean;
 };
 
@@ -32,6 +33,7 @@ export function ContentArchiveControl({
   archiveMode = 'None',
   subscriberCutoffUtc,
   onChanged,
+  onArchive,
   compact = false,
 }: Props) {
   const [open, setOpen] = useState(false);
@@ -45,7 +47,8 @@ export function ContentArchiveControl({
   async function update(nextMode: ContentArchiveMode, options: { freezeExistingSubscribers?: boolean } = {}) {
     try {
       setSavingMode(nextMode);
-      await adminService.setContentArchiveState(targetType, targetId, nextMode, options);
+      if (onArchive) await onArchive(nextMode, options);
+      else await adminService.setContentArchiveState(targetType, targetId, nextMode, options);
       toast.success(nextMode === 'None' ? 'تمت إعادة المحتوى إلى المحتوى الحالي.' : 'تمت أرشفة المحتوى.');
       setOpen(false);
       await onChanged?.();

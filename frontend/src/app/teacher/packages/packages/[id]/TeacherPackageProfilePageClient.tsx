@@ -10,6 +10,7 @@ import {
   PackageCodeProfileSummary, ContentImageUpload, PackageDirectContentPanel, ContentSubscribersTab
 } from "@/components/admin";
 import { TeacherPage } from "@/components/teacher/TeacherShellChrome";
+import { teacherService } from "@/services/teacher-service";
 import { HierarchyItem } from "@/components/admin/ContentHierarchyPanel";
 import { adminService } from "@/services/admin-service";
 import { contentService, getContentRootLabel, TermDto } from "@/services/content-service";
@@ -264,6 +265,7 @@ export default function TeacherPackageProfilePageClient(props: { params: { id: s
             sections={pkg.directSections}
             lessons={pkg.directLessons}
             basePath="/teacher/packages"
+            onArchiveLesson={teacherService.setLessonArchiveState}
             onChanged={loadPkg}
           />
         </div>

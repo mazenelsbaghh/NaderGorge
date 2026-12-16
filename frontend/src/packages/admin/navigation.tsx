@@ -62,6 +62,7 @@ export const adminMenuItems = [
   { label: 'محافظ الشحن', href: '/admin/wallets', icon: <Wallet className="h-4 w-4" />, permission: 'payments.manage' },
   { label: 'مطابقة الشحن', href: '/admin/recharge-verification', icon: <Shield className="h-4 w-4" />, permission: 'payments.manage' },
   { label: 'التواصل الداخلي', href: '/admin/chat', icon: <MessageSquareText className="h-4 w-4" /> },
+  { label: 'واتساب', href: '/admin/whatsapp', icon: <MessageSquareText className="h-4 w-4" />, adminOnly: true },
   { label: 'الدعم المباشر', href: '/admin/live-support', icon: <Headphones className="h-4 w-4" />, permission: 'live_support.manage' },
   { label: 'تقييمات الدعم', href: '/admin/live-support/ratings', icon: <Star className="h-4 w-4" />, permission: 'live_support.manage' },
   { label: 'مساعد الدعم الذكي', href: '/admin/live-support/ai', icon: <Sparkles className="h-4 w-4" />, permission: 'live_support.manage' },
@@ -215,6 +216,7 @@ export const adminRootLinks: AdminRootLink[] = [
     body: 'مراجعة طلبات الشحن ومطابقتها برسائل التحويل غير المطابقة تلقائياً.',
     icon: Shield,
   },
+  { href: '/admin/whatsapp', title: 'واتساب', body: 'متابعة محادثات الأرقام المرتبطة في تابات مشتركة للأدمن.', icon: MessageSquareText, adminOnly: true },
   {
     href: '/admin/live-support',
     title: 'الدعم المباشر',

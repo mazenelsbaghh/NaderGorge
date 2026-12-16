@@ -8,6 +8,7 @@ import { TeacherPage } from "@/components/teacher/TeacherShellChrome";
 import { TeacherVideoExamsTab } from "@/components/teacher/TeacherVideoExamsTab";
 import type { LessonCockpitDto } from "@/services/admin-service";
 import { ContentTitleEditor } from "@/components/content/ContentTitleEditor";
+import { ContentArchiveControl } from "@/components/admin/ContentArchiveControl";
 import { teacherService } from "@/services/teacher-service";
 import toast from "react-hot-toast";
 
@@ -88,6 +89,15 @@ export default function TeacherLessonProfilePageClient(props: { params: { id: st
       subtitle={lesson.summary || "إدارة محتويات وإعدادات الحصة"}
       action={
         <div className="flex w-full flex-wrap items-center gap-3">
+        <ContentArchiveControl
+          targetType="Lesson"
+          targetId={lesson.lessonId}
+          title={lesson.title}
+          archiveMode={lesson.archiveMode}
+          subscriberCutoffUtc={lesson.subscriberCutoffUtc}
+          onArchive={(mode, options) => teacherService.setLessonArchiveState(lesson.lessonId, mode, options)}
+          onChanged={loadData}
+        />
         <ContentTitleEditor title={lesson.title} label="اسم الحصة" onSave={async (title) => {
           await teacherService.renameLesson(lesson.lessonId, title);
           setLesson((current) => current ? { ...current, title } : current);

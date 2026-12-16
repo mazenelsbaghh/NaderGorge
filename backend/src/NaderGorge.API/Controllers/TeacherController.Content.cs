@@ -3,6 +3,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using NaderGorge.Application.Common;
+using NaderGorge.Application.Features.Admin.Commands;
 using NaderGorge.Application.Features.Content.Queries;
 using NaderGorge.Domain.Entities;
 using NaderGorge.Domain.Enums;
@@ -38,6 +39,18 @@ public partial class TeacherController
         YouTubeQualityEnabled = false,
         YouTubeHlsEnabled = false
     };
+
+    [HttpPut("lessons/{lessonId:guid}/archive")]
+    public async Task<IActionResult> SetLessonArchiveState(Guid lessonId, [FromBody] SetContentArchiveStateRequest request, CancellationToken ct)
+    {
+        var context = await ResolveTeacherContextAsync(ct);
+        if (MissingPermission(context, TeacherStaffPermissions.Content)) return Forbid();
+        if (!await OwnsContentAsync(context.TeacherId, "lesson", lessonId, ct)) return NotFound();
+
+        var response = await _mediator.Send(new SetContentArchiveStateCommand(
+            ContentArchiveTargetType.Lesson, lessonId, request.ArchiveMode, GetUserId(), request.FreezeExistingSubscribers), ct);
+        return response.Success ? Ok(response) : BadRequest(response);
+    }
 
     [HttpPatch("lessons/{lessonId:guid}/title")]
     public async Task<IActionResult> RenameLesson(Guid lessonId, [FromBody] ContentTitleRequest request, CancellationToken ct)

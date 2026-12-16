@@ -261,6 +261,7 @@ builder.Services.AddSingleton<ISharedFileStorage>(_ => new SharedFileStorage(
         [SharedFileArea.MindMaps] = Path.Combine(sharedPublicRoot, "mindmaps")
     }));
 builder.Services.AddScoped<ILiveSupportService, LiveSupportService>();
+builder.Services.AddScoped<IAdminWhatsAppSender>(sp => (IAdminWhatsAppSender)sp.GetRequiredService<ILiveSupportService>());
 builder.Services.AddScoped<NaderGorge.Application.Features.LiveSupportAI.Interfaces.ILiveSupportAIAdminService, LiveSupportAIAdminService>();
 builder.Services.AddScoped<NaderGorge.Application.Features.LiveSupportAI.Interfaces.ILiveSupportAIKnowledgeService, NaderGorge.Infrastructure.Services.LiveSupportAI.LiveSupportAIKnowledgeService>();
 builder.Services.AddScoped<NaderGorge.Application.Features.LiveSupportAI.Interfaces.ILiveSupportAIContextBuilder, NaderGorge.Infrastructure.Services.LiveSupportAI.LiveSupportAIContextBuilder>();

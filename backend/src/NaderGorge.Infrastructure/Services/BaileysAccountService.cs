@@ -7,22 +7,22 @@ using NaderGorge.Domain.Interfaces;
 
 namespace NaderGorge.Infrastructure.Services;
 
-public sealed record BaileysAccountDto(Guid Id, string Name, string Status, string? PhoneNumber, bool IsEnabled);
+public sealed record BaileysAccountDto(Guid Id, string Name, string Status, string? PhoneNumber, bool IsEnabled, bool ManualOnly = false);
 public sealed record BaileysConnectionDto(BaileysAccountDto Account, string? QrDataUrl, DateTime? QrExpiresAt);
 
-public sealed class BaileysAccountService(IAppDbContext db, BaileysWhatsAppClient client)
+public sealed partial class BaileysAccountService(IAppDbContext db, BaileysWhatsAppClient client)
 {
-    public async Task<IReadOnlyList<BaileysAccountDto>> ListAsync(CancellationToken ct) =>
-        await db.LiveSupportWhatsAppAccounts.AsNoTracking().OrderBy(account => account.CreatedAt)
-            .Select(account => new BaileysAccountDto(account.Id, account.Name, account.Status, account.PhoneNumber, account.IsEnabled))
+    public async Task<IReadOnlyList<BaileysAccountDto>> ListAsync(CancellationToken ct, bool includeManualOnly = true) =>
+        await db.LiveSupportWhatsAppAccounts.AsNoTracking().Where(account => includeManualOnly || !account.ManualOnly).OrderBy(account => account.CreatedAt)
+            .Select(account => new BaileysAccountDto(account.Id, account.Name, account.Status, account.PhoneNumber, account.IsEnabled, account.ManualOnly))
             .ToListAsync(ct);
 
-    public async Task<BaileysAccountDto> CreateAsync(Guid actor, string name, CancellationToken ct)
+    public async Task<BaileysAccountDto> CreateAsync(Guid actor, string name, CancellationToken ct, bool manualOnly = false)
     {
         name = name.Trim();
         if (name.Length is < 1 or > 80) throw new LiveSupportException("VALIDATION_ERROR", "اكتب اسمًا للرقم، بحد أقصى 80 حرفًا.");
         if (!client.IsConfigured) throw new LiveSupportException("BAILEYS_NOT_CONFIGURED", "اتصال واتساب QR غير مهيأ على الخادم.");
-        var account = new LiveSupportWhatsAppAccount { Name = name, CreatedByUserId = actor, Version = 1 };
+        var account = new LiveSupportWhatsAppAccount { Name = name, CreatedByUserId = actor, Version = 1, ManualOnly = manualOnly };
         account.InstanceName = "massar-support-" + account.Id.ToString("N");
         db.LiveSupportWhatsAppAccounts.Add(account);
         await db.SaveChangesAsync(ct);
@@ -85,7 +85,7 @@ public sealed class BaileysAccountService(IAppDbContext db, BaileysWhatsAppClien
         ?? throw new LiveSupportException("NOT_FOUND", "رقم واتساب غير موجود.");
 
     private static BaileysAccountDto Map(LiveSupportWhatsAppAccount account) =>
-        new(account.Id, account.Name, account.Status, account.PhoneNumber, account.IsEnabled);
+        new(account.Id, account.Name, account.Status, account.PhoneNumber, account.IsEnabled, account.ManualOnly);
 
     private static ConnectionObservation ReadConnection(JsonElement response)
     {

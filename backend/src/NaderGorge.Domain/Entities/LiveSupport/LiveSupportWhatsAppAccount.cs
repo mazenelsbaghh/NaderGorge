@@ -8,6 +8,7 @@ public sealed class LiveSupportWhatsAppAccount : BaseEntity
     public string InstanceName { get; set; } = string.Empty;
     public string Status { get; set; } = "Created";
     public string? PhoneNumber { get; set; }
+    public bool ManualOnly { get; set; }
     public bool IsEnabled { get; set; } = true;
     public Guid CreatedByUserId { get; set; }
     public long Version { get; set; }

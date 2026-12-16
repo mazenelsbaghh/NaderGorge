@@ -24,7 +24,7 @@ using NaderGorge.Application.Features.LiveSupportAI.Dtos;
 
 namespace NaderGorge.Infrastructure.Services;
 
-public sealed class LiveSupportService(
+public sealed partial class LiveSupportService(
     IAppDbContext db,
     ICachedPlatformSettingsReader settings,
     ILiveSupportPresenceStore? presence = null,
@@ -35,7 +35,7 @@ public sealed class LiveSupportService(
     ILiveSupportAITurnOrchestrator? aiTurnOrchestrator = null,
     NaderGorge.Application.Features.LiveSupportAI.Interfaces.ILiveSupportAIVerificationService? aiVerificationService = null,
     NaderGorge.Application.Features.LiveSupportAI.Interfaces.ILiveSupportAIRegistrationService? aiRegistrationService = null,
-    WhatsAppMessageMutationService? messageMutations = null) : ILiveSupportService, ILiveSupportAssignmentCoordinator, ILiveSupportHumanConversationFactory
+    WhatsAppMessageMutationService? messageMutations = null) : ILiveSupportService, IAdminWhatsAppSender, ILiveSupportAssignmentCoordinator, ILiveSupportHumanConversationFactory
 {
     private const int MaxCannedReplies = 300;
     private readonly IAppDbContext _db = db;
@@ -1412,7 +1412,7 @@ public sealed class LiveSupportService(
     {
         var (conversation, senderType, userId, guestId, clientMessageId, content, type, attachmentId, replyToMessageId) = request;
         await LiveSupportBlockPolicy.EnsureAllowedAsync(_db, conversation, ct);
-        if (!request.Imported && IsTerminal(conversation.Status)) throw new LiveSupportException(LiveSupportErrorCodes.ConversationTerminal, "المحادثة مغلقة. ابدأ محادثة جديدة.");
+        if (!request.Imported && !(request.AllowClosedAdminWhatsApp && senderType == LiveSupportSenderType.Admin) && IsTerminal(conversation.Status)) throw new LiveSupportException(LiveSupportErrorCodes.ConversationTerminal, "المحادثة مغلقة. ابدأ محادثة جديدة.");
         clientMessageId = clientMessageId.Trim(); content = content.Trim();
         if (clientMessageId.Length is < 8 or > 100 || content.Length is < 1 or > 4000) throw new LiveSupportException("VALIDATION_ERROR", "الرسالة غير صالحة.");
         var existing = await _db.LiveSupportMessages.FirstOrDefaultAsync(x => x.ConversationId == conversation.Id && x.ClientMessageId == clientMessageId, ct);
@@ -1517,6 +1517,7 @@ public sealed class LiveSupportService(
         public DateTime? ProviderSentAt { get; init; }
         public bool Imported { get; init; }
         public bool SuppressAutomation { get; init; }
+        public bool AllowClosedAdminWhatsApp { get; init; }
     }
 
     private async Task FinishConversationAsync(LiveSupportConversation c, Guid? actor, LiveSupportConversationStatus status, string reason, LiveSupportAssignmentEndReason endReason, CancellationToken ct)

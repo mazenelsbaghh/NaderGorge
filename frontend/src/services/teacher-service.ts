@@ -1,5 +1,5 @@
 import apiClient from './api-client';
-import type { LessonCockpitDto } from './admin-service';
+import type { ContentArchiveMode, LessonCockpitDto } from './admin-service';
 import { invalidateMany } from '@/lib/cache-invalidation';
 import type { CreatePublicExamDto, PublicExamProductDto } from './admin-sales-service';
 import type { ModerationCommunityCommentDto, ModerationCommunityPostDto, ModerateCommunityCommentResponse, ModerateCommunityPostResponse, ModerationLessonCommentDto, ModerateLessonCommentResponse } from './admin-service';
@@ -249,6 +249,11 @@ export const teacherService = {
   renameVideo: async (videoId: string, title: string) => {
     const res = await apiClient.patch<ApiResponse<void>>(`/teacher/videos/${videoId}/title`, { title }, { suppressErrorToast: true });
     if (!res.data.success) throw new Error(res.data.message || 'تعذر حفظ اسم الفيديو.');
+    invalidateMany(['teacher:content', 'content:lessons']);
+  },
+  setLessonArchiveState: async (lessonId: string, archiveMode: ContentArchiveMode, options: { freezeExistingSubscribers?: boolean } = {}) => {
+    const response = await apiClient.put<ApiResponse<unknown>>(`/teacher/lessons/${lessonId}/archive`, { archiveMode, ...options }, { suppressErrorToast: true });
+    if (!response.data.success) throw new Error(response.data.message || 'تعذر تحديث أرشفة الحصة.');
     invalidateMany(['teacher:content', 'content:lessons']);
   },
   getDashboardStats: () =>

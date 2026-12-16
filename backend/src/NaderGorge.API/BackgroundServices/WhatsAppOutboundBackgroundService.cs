@@ -220,6 +220,8 @@ public sealed class WhatsAppOutboundBackgroundService(
         if (!account.IsEnabled || delivery.MessageType == "template")
             return new(false, "رقم واتساب غير متصل أو نوع الرسالة غير مدعوم.", binding.PhoneNumber, null, 409, "BAILEYS_SEND_UNAVAILABLE");
         var message = await context.Db.LiveSupportMessages.AsNoTracking().SingleAsync(item => item.Id == delivery.LiveSupportMessageId, ct);
+        if (account.ManualOnly && message.SenderType != NaderGorge.Domain.Enums.LiveSupportSenderType.Admin)
+            return new(false, "هذا الرقم للإرسال اليدوي من الأدمن فقط.", binding.PhoneNumber, null, 403, "WHATSAPP_MANUAL_ONLY");
         try
         {
             if (!message.AttachmentId.HasValue)

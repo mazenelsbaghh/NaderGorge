@@ -609,7 +609,9 @@ export function getLiveSupportApiErrorCode(error: unknown) {
   return undefined;
 }
 
-export interface SupportWhatsAppAccount { id: string; name: string; status: string; phoneNumber?: string | null; isEnabled: boolean }
+export interface SupportWhatsAppAccount { id: string; name: string; status: string; phoneNumber?: string | null; isEnabled: boolean; manualOnly?: boolean }
+export interface WhatsAppWorkspaceChat { conversationId: string; displayName: string; phoneNumber: string; lastMessageAt: string; preview?: string | null }
+export interface WhatsAppWorkspaceChatPage { items: WhatsAppWorkspaceChat[]; hasMore: boolean }
 export interface SupportWhatsAppConnection { account: SupportWhatsAppAccount; qrDataUrl?: string | null; qrExpiresAt?: string | null }
 export interface SupportBlockStatus {
   block?: { id: string; reason: string; unblockedAt?: string | null } | null;
@@ -625,6 +627,9 @@ function validateSupportAttachment(file: File) {
 }
 
 export const liveSupportService = {
+  createWhatsAppManualAccount: (name: string) => apiClient.post<ApiResponse<SupportWhatsAppAccount>>('/live-support/connections/whatsapp/manual', { name }).then(response => response.data.data),
+  sendAdminWhatsAppMessage: (accountId: string, conversationId: string, clientMessageId: string, content: string) => apiClient.post<ApiResponse<{ message: LiveSupportMessage; replayed: boolean }>>(`/live-support/connections/whatsapp/${accountId}/chats/${conversationId}/messages`, { clientMessageId, content }).then(response => response.data.data),
+  getWhatsAppChats: (id: string, search: string, page: number, signal?: AbortSignal) => apiClient.get<ApiResponse<WhatsAppWorkspaceChatPage>>(`/live-support/connections/whatsapp/${id}/chats`, { params: { search, page }, signal }).then(response => response.data.data),
   getWhatsAppAccounts: () => apiClient.get<ApiResponse<SupportWhatsAppAccount[]>>('/live-support/connections/whatsapp').then(response => response.data.data),
   createWhatsAppAccount: (name: string) => apiClient.post<ApiResponse<SupportWhatsAppAccount>>('/live-support/connections/whatsapp', { name }).then(response => response.data.data),
   connectWhatsAppAccount: (id: string) => apiClient.post<ApiResponse<SupportWhatsAppConnection>>(`/live-support/connections/whatsapp/${id}/connect`).then(response => response.data.data),

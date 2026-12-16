@@ -43,7 +43,7 @@ test('a new connect request replaces a pairing session stalled without a QR', as
 test('phone replies and historical messages enter the durable callback queue', async () => {
   const { BaileysSessions } = await import('./sessions.js');
   const queued: unknown[] = [];
-  const store = { enqueue: async (_account: string, payload: unknown) => { queued.push(payload); } };
+  const store = { manualOnly: async () => false, enqueue: async (_account: string, payload: unknown) => { queued.push(payload); } };
   const sessions = new BaileysSessions({} as never, store as never);
   const session = { accountId: 'support-a', socket: {} } as never;
   await sessions['receive']('session-a', session, {
@@ -76,4 +76,17 @@ test('a phone mapping arriving late is resolved on a subsequent delivery attempt
   phone = '201099999999@s.whatsapp.net';
   assert.equal(await sessions.prepareCallback(callback), callback);
   assert.equal(callback.data.key.remoteJidAlt, phone);
+});
+
+
+test('manual accounts import live inbound messages as history to suppress support automation on older backends', async () => {
+  const { BaileysSessions } = await import('./sessions.js');
+  const queued: unknown[] = [];
+  const store = { manualOnly: async () => true, enqueue: async (_account: string, payload: unknown) => { queued.push(payload); } };
+  const sessions = new BaileysSessions({} as never, store as never);
+  await sessions['receive']('session-a', { accountId: 'monitor-a', socket: {} } as never, {
+    key: { remoteJid: '201099999999@s.whatsapp.net', id: 'monitor-inbound' },
+    message: { conversation: 'new inbound' }, messageTimestamp: 1789236000,
+  });
+  assert.equal((queued[0] as { history: boolean }).history, true);
 });

@@ -85,6 +85,7 @@ export interface ContentHierarchyPanelProps {
   onRetry: () => void;
   /** Reload after an item is archived or restored. */
   onArchiveChanged?: () => void | Promise<void>;
+  onArchive?: (id: string, mode: ContentArchiveMode, options: { freezeExistingSubscribers?: boolean }) => Promise<void>;
 }
 
 // ─── Skeleton row ─────────────────────────────────────────────────────────────
@@ -124,6 +125,7 @@ export function ContentHierarchyPanel({
   deleteConfirmText,
   onRetry,
   onArchiveChanged,
+  onArchive,
 }: ContentHierarchyPanelProps) {
   const [isAdding, setIsAdding] = useState(false);
   const [newTitle, setNewTitle] = useState('');
@@ -523,6 +525,7 @@ export function ContentHierarchyPanel({
                   title={item.title}
                   archiveMode={item.archiveMode}
                   subscriberCutoffUtc={item.subscriberCutoffUtc}
+                  onArchive={onArchive ? (mode, options) => onArchive(item.id, mode, options) : undefined}
                   onChanged={onArchiveChanged}
                   compact
                 />

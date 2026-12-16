@@ -1,7 +1,7 @@
 'use client';
 
 import { BookOpenText, Folder } from 'lucide-react';
-import { ContentHierarchyPanel, type HierarchyItem } from './ContentHierarchyPanel';
+import { ContentHierarchyPanel, type ContentHierarchyPanelProps, type HierarchyItem } from './ContentHierarchyPanel';
 import { adminService } from '@/services/admin-service';
 import {
   type PackageContentMode,
@@ -19,6 +19,7 @@ interface PackageDirectContentPanelProps {
   lessons?: PackageDirectLessonDto[];
   basePath: '/admin/content' | '/teacher/packages';
   onChanged: () => Promise<void>;
+  onArchiveLesson?: ContentHierarchyPanelProps['onArchive'];
 }
 
 export function PackageDirectContentPanel({
@@ -30,6 +31,7 @@ export function PackageDirectContentPanel({
   lessons = [],
   basePath,
   onChanged,
+  onArchiveLesson,
 }: PackageDirectContentPanelProps) {
   const showSections = mode === 'SectionWithLessons';
   const showLessons = mode === 'LessonsOnly' || mode === 'SingleLesson';
@@ -110,6 +112,7 @@ export function PackageDirectContentPanel({
       {showLessons && rootSectionId && (
         <ContentHierarchyPanel
           label={mode === 'SingleLesson' ? 'الحصة المستقلة' : 'الحصص المباشرة'}
+          onArchive={onArchiveLesson}
           icon={<BookOpenText className="h-5 w-5" />}
           items={lessonItems}
           loading={false}
