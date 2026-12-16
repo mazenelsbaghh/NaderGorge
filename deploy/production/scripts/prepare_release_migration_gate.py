@@ -517,7 +517,7 @@ smoke_ready=false
 readiness_deadline=$((SECONDS + {timeout_seconds}))
 while (( SECONDS < readiness_deadline )); do
   if http_status="$(curl --fail --silent --show-error --max-time 3 \
-    --write-out '%{{http_code}}' -D "$headers" -o "$body" \
+    --header 'X-Forwarded-Proto: https' --write-out '%{{http_code}}' -D "$headers" -o "$body" \
     http://127.0.0.1:5245/api/health/ready)" && [[ "$http_status" =~ ^2[0-9][0-9]$ ]]; then
     smoke_ready=true
     break

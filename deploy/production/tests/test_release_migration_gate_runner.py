@@ -466,3 +466,34 @@ def test_readiness_does_not_accept_a_redirect_as_database_readiness(tmp_path):
     result, attempts = readiness_probe(tmp_path, healthy_after=1, state='running', timeout=1, http_status='302')
     assert result.returncode != 0
     assert attempts >= 1
+
+
+def test_real_http_probe_passes_forwarded_https_and_requires_a_healthy_response(tmp_path):
+    import os
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    seen_headers = []
+    class GatewaySchemeHandler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            seen_headers.append(self.headers.get('X-Forwarded-Proto'))
+            self.send_response(200 if seen_headers[-1] == 'https' else 307)
+            self.send_header('Content-Length', '0')
+            self.end_headers()
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingHTTPServer(('127.0.0.1', 0), GatewaySchemeHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    bin_dir = tmp_path / 'bin'; bin_dir.mkdir()
+    sudo = bin_dir / 'sudo'; sudo.write_text('#!/bin/sh\nprintf "running\\n"\n'); sudo.chmod(0o755)
+    env = {**os.environ, 'PATH': str(bin_dir) + ':' + os.environ['PATH'],
+        'http_proxy': f'http://127.0.0.1:{server.server_port}', 'no_proxy': '', 'NO_PROXY': ''}
+    script = 'set -eu\nsmoke_name=synthetic-smoke\nheaders=/dev/null\nbody=/dev/null\n' + runner.backend_readiness_probe_script(2) + '\ntest "$smoke_ready" = true\n'
+    try:
+        result = subprocess.run(['bash'], input=script, text=True, env=env, capture_output=True, timeout=6)
+        assert result.returncode == 0, result.stderr
+        assert seen_headers == ['https']
+    finally:
+        server.shutdown(); server.server_close(); thread.join(timeout=2)
