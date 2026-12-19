@@ -13,13 +13,17 @@ import { TeacherSummaryResults } from './TeacherSummaryResults';
 const stageCodes: Record<string, number> = { Secondary: 0, Baccalaureate: 1, Primary: 2, Preparatory: 3, Azhari: 4, American: 5 };
 const inputClass = 'mt-2 min-h-11 w-full rounded-xl border border-[var(--admin-border)] bg-[var(--admin-card)] px-3 py-2 text-sm font-normal text-[var(--admin-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--admin-primary)] disabled:opacity-60';
 
-async function summaryError(reason: unknown): Promise<string> {
-  const payload = (reason as { response?: { data?: unknown } }).response?.data;
-  if (payload instanceof Blob) {
-    try { return JSON.parse(await payload.text()).message || 'تعذر تنزيل التقرير. أعد المحاولة.'; }
-    catch { return 'تعذر تنزيل التقرير. أعد المحاولة.'; }
+async function summaryError(reason: unknown, fallback: string): Promise<string> {
+  const error = reason as { code?: string; response?: { status?: number; data?: unknown } };
+  if (error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT' || error.response?.status === 504) {
+    return 'تجهيز التقرير استغرق وقتًا أطول من المهلة المتاحة. أعد المحاولة.';
   }
-  return getApiErrorSummary(reason, 'تعذر تحميل التقرير. أعد المحاولة.');
+  const payload = error.response?.data;
+  if (payload instanceof Blob) {
+    try { return JSON.parse(await payload.text()).message || fallback; }
+    catch { return fallback; }
+  }
+  return getApiErrorSummary(reason, fallback);
 }
 
 export function TeacherCourseSummary() {
@@ -59,7 +63,10 @@ export function TeacherCourseSummary() {
     try {
       const nextReport = await readTeacherCourseSummary({ ...selection, page }, controller.signal);
       if (!controller.signal.aborted) setReport(nextReport);
-    } catch (reason) { if (!controller.signal.aborted) setError(getApiErrorSummary(reason, 'تعذر عرض التقرير. أعد المحاولة.')); }
+    } catch (reason) {
+      const description = await summaryError(reason, 'تعذر عرض التقرير. أعد المحاولة.');
+      if (!controller.signal.aborted) setError(description);
+    }
     finally { if (!controller.signal.aborted) setBusy(null); }
   }
   async function download() {
@@ -72,7 +79,7 @@ export function TeacherCourseSummary() {
       link.href = url; link.download = 'ملخص-الطلاب.xlsx'; document.body.appendChild(link); link.click(); link.remove();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000); setDownloaded(true);
     } catch (reason) {
-      const description = await summaryError(reason);
+      const description = await summaryError(reason, 'تعذر تنزيل التقرير. أعد المحاولة.');
       if (!controller.signal.aborted) setError(description);
     } finally { if (!controller.signal.aborted) setBusy(null); }
   }

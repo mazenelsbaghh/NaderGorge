@@ -28,6 +28,23 @@ public sealed record StudentVideoWatchExportData(
 
 public static class StudentVideoWatchExportReader
 {
+    public static async Task<Guid[]> ReadStartedVideoIdsAsync(IAppDbContext db, Guid[] studentIds,
+        Guid[] videoIds, CancellationToken ct)
+    {
+        if (studentIds.Length == 0 || videoIds.Length == 0) return [];
+
+        var watches = db.VideoWatchEvents.AsNoTracking()
+            .Where(watch => studentIds.Contains(watch.UserId) && videoIds.Contains(watch.LessonVideoId)
+                && (watch.LearningWatchedSeconds > 0 || watch.ActualWatchedSeconds > 0
+                    || watch.TimeWatchedInSeconds > 0 || watch.WatchCount > 0))
+            .Select(watch => watch.LessonVideoId);
+        var sessions = db.VideoPlaybackSessions.AsNoTracking()
+            .Where(session => studentIds.Contains(session.UserId) && videoIds.Contains(session.LessonVideoId)
+                && (session.HasRegisteredView || session.AcceptedWallSeconds > 0))
+            .Select(session => session.LessonVideoId);
+        return await watches.Union(sessions).ToArrayAsync(ct);
+    }
+
     public static async Task<StudentVideoWatchExportData> ReadAsync(IAppDbContext db, Guid[] studentIds,
         Guid[] videoIds, CancellationToken ct)
     {

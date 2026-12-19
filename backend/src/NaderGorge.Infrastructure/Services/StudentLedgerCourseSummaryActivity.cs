@@ -9,21 +9,24 @@ namespace NaderGorge.Infrastructure.Services;
 
 public sealed partial class StudentLedgerExportService
 {
-    private async Task<SummaryActivity> LoadSummaryActivityAsync(Guid[] studentIds, List<SummaryLesson> lessons, Guid[] standaloneExamIds, CancellationToken ct)
+    private async Task<SummaryActivity> LoadSummaryActivityAsync(SummaryRoster roster, Guid[] rowStudentIds,
+        Guid[] courseStudentIds, CancellationToken ct)
     {
+        var lessons = roster.Lessons;
+        var standaloneExamIds = roster.StandaloneExamIds;
         var videos = lessons.SelectMany(lesson => lesson.Videos).ToArray();
         var videoIds = videos.Select(video => video.Id).ToArray();
-        var watching = await StudentVideoWatchExportReader.ReadAsync(_db, studentIds, videoIds, ct);
+        var watching = await StudentVideoWatchExportReader.ReadAsync(_db, rowStudentIds, videoIds, ct);
         var examIds = videos.Where(video => video.ExamId.HasValue).Select(video => video.ExamId!.Value)
             .Concat(lessons.Where(lesson => lesson.Lesson.ExamId.HasValue).Select(lesson => lesson.Lesson.ExamId!.Value)).Concat(standaloneExamIds).Distinct().ToArray();
         var lessonIds = lessons.Select(lesson => lesson.Lesson.Id).ToArray();
         var homeworks = await _db.Homeworks.AsNoTracking().Where(homework => lessonIds.Contains(homework.LessonId)
-                && (homework.IsActive && homework.Questions.Any(question => !question.IsRetired) || homework.Submissions.Any(submission => studentIds.Contains(submission.StudentId))))
+                && (homework.IsActive && homework.Questions.Any(question => !question.IsRetired) || homework.Submissions.Any(submission => courseStudentIds.Contains(submission.StudentId))))
             .OrderBy(homework => homework.Title).ThenBy(homework => homework.Id)
             .Select(homework => new HomeworkRow(homework.Id, homework.LessonId, homework.Title)).ToListAsync(ct);
         return new(watching,
-            await SummaryExamsAsync(studentIds, examIds, ct), homeworks,
-            await SummaryHomeworkAsync(studentIds, homeworks, ct), standaloneExamIds);
+            await SummaryExamsAsync(rowStudentIds, examIds, ct), homeworks,
+            await SummaryHomeworkAsync(rowStudentIds, homeworks, ct), standaloneExamIds);
     }
 
     private Task<Guid[]> SummaryStandaloneExamIdsAsync(Guid teacherId, CancellationToken ct) =>

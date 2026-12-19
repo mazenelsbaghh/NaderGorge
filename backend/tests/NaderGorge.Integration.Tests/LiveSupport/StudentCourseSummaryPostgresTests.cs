@@ -171,6 +171,9 @@ public sealed partial class StudentFollowUpPostgresTests
         profile.Governorate = "الإسكندرية"; profile.District = "سموحة"; profile.Address = "عنوان الطالب";
         profile.SchoolName = "مدرسة الطالب"; profile.SecondaryPhone = "01012345678";
         fixture.Db.Add(new StudentAccessGrant { UserId = first.Student.Id, GrantType = CodeType.Package, PackageId = second.Package.Id });
+        second.Video.IsActive = false;
+        fixture.Db.Add(new VideoPlaybackSession { UserId = second.Student.Id, LessonVideoId = second.Video.Id,
+            HasRegisteredView = true, SessionToken = Guid.NewGuid().ToString(), EncryptionKey = "test", ExpiresAt = Now.AddDays(1) });
         await fixture.Db.SaveChangesAsync();
         var service = new StudentLedgerExportService(fixture.Db);
 
@@ -178,10 +181,16 @@ public sealed partial class StudentFollowUpPostgresTests
         var next = await service.ReadCourseSummaryAsync(first.Teacher.Id, new(Page: 2, PageSize: 1), default);
         Assert.Equal(2, preview.TotalStudents);
         Assert.Single(preview.Rows); Assert.Single(next.Rows);
+        Assert.Equal(preview.Columns, next.Columns);
         var bothPages = preview.Rows.Concat(next.Rows).ToArray();
         Assert.Equal(2, bothPages.Select(row => row["id"]).Distinct().Count());
         Assert.DoesNotContain(bothPages, row => row["id"]!.ToString() == foreign.Student.Id.ToString());
         var details = Assert.Single(bothPages, row => row["id"]!.ToString() == second.Student.Id.ToString());
+        var historicalWatchColumn = Assert.Single(preview.Columns, column =>
+            column.Label.Contains($"[{second.Video.Id:N}]") && column.Label.EndsWith("حالة المشاهدة"));
+        Assert.Equal("بدأ المشاهدة؛ المدة غير مسجلة", details[historicalWatchColumn.Key]);
+        Assert.Equal("غير متاح حاليًا", Assert.Single(bothPages, row =>
+            row["id"]!.ToString() == first.Student.Id.ToString())[historicalWatchColumn.Key]);
         foreach (var (label, expected) in new[] { ("المحافظة", "الإسكندرية"), ("المنطقة", "سموحة"),
             ("العنوان", "عنوان الطالب"), ("المدرسة", "مدرسة الطالب"), ("موبايل إضافي", "01012345678") })
             Assert.Equal(expected, details[preview.Columns.Single(column => column.Label == label).Key]);

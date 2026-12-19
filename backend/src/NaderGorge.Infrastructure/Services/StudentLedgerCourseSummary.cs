@@ -16,18 +16,21 @@ public sealed partial class StudentLedgerExportService
     public async Task<StudentCourseSummaryReport> ReadCourseSummaryAsync(Guid teacherId,
         StudentCourseSummaryFilter filter, CancellationToken ct)
     {
-        var summary = await LoadCourseSummaryAsync(teacherId, filter, ct);
+        var roster = await LoadCourseSummaryRosterAsync(teacherId, filter, ct);
+        var page = roster.Students.Skip((filter.Page - 1) * filter.PageSize).Take(filter.PageSize).ToList();
+        var summary = await LoadCourseSummaryAsync(roster, page, ct);
         var columns = SummaryColumns(summary);
         var grants = summary.Grants.ToLookup(grant => grant.UserId);
-        var rows = summary.Students.Skip((filter.Page - 1) * filter.PageSize).Take(filter.PageSize)
+        var rows = summary.Students
             .Select(student => SummaryPreviewRow(student, grants[student.Id].ToArray(), summary, columns)).ToArray();
-        return new(columns, rows, summary.Students.Count, filter.Page, filter.PageSize);
+        return new(columns, rows, roster.Students.Count, filter.Page, filter.PageSize);
     }
 
     public async Task<ReportExportDto> ExportCourseSummaryAsync(Guid teacherId, Guid actorUserId,
         StudentCourseSummaryFilter filter, CancellationToken ct)
     {
-        var summary = await LoadCourseSummaryAsync(teacherId, filter, ct);
+        var roster = await LoadCourseSummaryRosterAsync(teacherId, filter, ct);
+        var summary = await LoadCourseSummaryAsync(roster, roster.Students, ct);
         var content = BuildStageSummaryWorkbook(summary);
         _db.AuditLogs.Add(new AuditLog { Action = "StudentCourseSummaryExported", EntityType = "TeacherProfile",
             EntityId = teacherId, PerformedByUserId = actorUserId,
@@ -36,7 +39,7 @@ public sealed partial class StudentLedgerExportService
         return new(content, ContentType, $"course-summary-{DateTime.UtcNow:yyyyMMdd-HHmmss}.xlsx");
     }
 
-    private async Task<SummaryDataset> LoadCourseSummaryAsync(Guid teacherId, StudentCourseSummaryFilter filter, CancellationToken ct)
+    private async Task<SummaryRoster> LoadCourseSummaryRosterAsync(Guid teacherId, StudentCourseSummaryFilter filter, CancellationToken ct)
     {
         ValidateSummaryFilter(filter);
         var packages = await LoadPackagesAsync(teacherId, filter.PackageId, ct);
@@ -54,11 +57,26 @@ public sealed partial class StudentLedgerExportService
         var columnCount = SummaryIdentityColumns + lessons.Sum(lesson => 3 + 3L * lesson.Videos.Length) + standaloneExamIds.Length;
         if ((long)Math.Max(1, students.Count) * columnCount > 1_000_000 || columnCount > 16_384)
             throw new ArgumentException("بيانات التقرير تتجاوز حجم الملخص. حدد مرحلة أو صفًا أو كورسًا قبل المحاولة.");
-        var activity = await LoadSummaryActivityAsync(students.Select(student => student.Id).ToArray(), lessons, standaloneExamIds, ct);
+        return new(packages.Count == 1 ? packages[0].Name : "كل كورسات المدرس", students, grants, lessons, standaloneExamIds);
+    }
+
+    private async Task<SummaryDataset> LoadCourseSummaryAsync(SummaryRoster roster, List<StudentRow> students, CancellationToken ct)
+    {
+        var courseStudentIds = roster.Students.Select(student => student.Id).ToArray();
+        var rowStudentIds = students.Select(student => student.Id).ToArray();
+        var activity = await LoadSummaryActivityAsync(roster, rowStudentIds, courseStudentIds, ct);
         var historicalIds = activity.Watches.Entries.Where(entry => entry.Value.Started).Select(entry => entry.Key.VideoId).ToHashSet();
-        lessons = lessons.Select(lesson => lesson with { Videos = lesson.Videos
+        if (students.Count != roster.Students.Count)
+        {
+            // Keep the same columns across pages even when only a student on another page watched a hidden video.
+            var unpublishedIds = roster.Lessons.SelectMany(lesson => lesson.Videos)
+                .Where(video => !SummaryVideoPublished(video) && !historicalIds.Contains(video.Id))
+                .Select(video => video.Id).ToArray();
+            historicalIds.UnionWith(await StudentVideoWatchExportReader.ReadStartedVideoIdsAsync(_db, courseStudentIds, unpublishedIds, ct));
+        }
+        var lessons = roster.Lessons.Select(lesson => lesson with { Videos = lesson.Videos
             .Where(video => SummaryVideoPublished(video) || historicalIds.Contains(video.Id)).ToArray() }).ToList();
-        return new(packages.Count == 1 ? packages[0].Name : "كل كورسات المدرس", students, grants, activity, lessons);
+        return new(roster.CourseName, students, roster.Grants, activity, lessons);
     }
 
     private static void ValidateSummaryFilter(StudentCourseSummaryFilter filter)
@@ -161,6 +179,8 @@ public sealed partial class StudentLedgerExportService
 
     private sealed record SummaryLesson(Term Term, ContentSection Section, Lesson Lesson, LessonVideo[] Videos);
     private sealed record SummaryStudent(Guid Id, GrantRow[] Grants);
+    private sealed record SummaryRoster(string CourseName, List<StudentRow> Students, List<GrantRow> Grants,
+        List<SummaryLesson> Lessons, Guid[] StandaloneExamIds);
     private sealed record SummaryDataset(string CourseName, List<StudentRow> Students, List<GrantRow> Grants, SummaryActivity Activity, List<SummaryLesson> Lessons);
     private sealed record SummaryGradeBook(string MissingGrade, Dictionary<Guid, string> Titles, Dictionary<(Guid StudentId, Guid AssessmentId), string> Grades);
     private sealed record SummaryActivity(StudentVideoWatchExportData Watches, SummaryGradeBook Exams,
