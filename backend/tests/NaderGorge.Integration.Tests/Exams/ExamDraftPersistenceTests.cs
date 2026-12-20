@@ -46,6 +46,10 @@ public sealed class ExamDraftPersistenceTests
         using var invalid = new MemoryStream("not an image"u8.ToArray());
         Assert.IsType<BadRequestObjectResult>(await photos.Upload(scope.ExamId, scope.AttemptId, essayId, null,
             new FormFile(invalid, 0, invalid.Length, "file", "answer.png"), default));
+        using var unsupported = new MemoryStream();
+        await image.SaveAsTiffAsync(unsupported);
+        Assert.IsType<BadRequestObjectResult>(await photos.Upload(scope.ExamId, scope.AttemptId, essayId, null,
+            new FormFile(unsupported, 0, unsupported.Length, "file", "answer.jpg"), default));
         Assert.IsType<OkObjectResult>(await Upload(essayId));
         Assert.IsType<OkObjectResult>(await Upload(essayId));
         var photo = await db.ExamEssayPhotos.FirstAsync();

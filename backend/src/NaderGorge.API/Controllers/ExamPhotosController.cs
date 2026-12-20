@@ -17,6 +17,9 @@ namespace NaderGorge.API.Controllers;
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public class ExamPhotosController(IAppDbContext db) : ControllerBase
 {
+    private static readonly SixLabors.ImageSharp.Configuration PhotoFormats = new(
+        new JpegConfigurationModule(), new PngConfigurationModule(), new WebpConfigurationModule());
+
     [HttpPost("{examId:guid}/attempts/{attemptId:guid}/questions/{questionId:guid}/photo")]
     [RequestSizeLimit(11 * 1024 * 1024)]
     public async Task<IActionResult> Upload(Guid examId, Guid attemptId, Guid questionId,
@@ -44,11 +47,11 @@ public class ExamPhotosController(IAppDbContext db) : ControllerBase
         try
         {
             await using var input = file.OpenReadStream();
-            var info = await Image.IdentifyAsync(input, ct);
+            var info = await Image.IdentifyAsync(new DecoderOptions { Configuration = PhotoFormats }, input, ct);
             if (info.Metadata.DecodedImageFormat is not (JpegFormat or PngFormat or WebpFormat)
                 || (long)info.Width * info.Height > 25_000_000 || info.FrameMetadataCollection.Count > 1) return null;
             input.Position = 0;
-            using var image = await Image.LoadAsync(new DecoderOptions { MaxFrames = 1 }, input, ct);
+            using var image = await Image.LoadAsync(new DecoderOptions { Configuration = PhotoFormats, MaxFrames = 1 }, input, ct);
             image.Mutate(x => x.AutoOrient().BackgroundColor(Color.White));
             if (image.Width > 2048 || image.Height > 2048)
                 image.Mutate(x => x.Resize(new ResizeOptions { Mode = ResizeMode.Max, Size = new Size(2048, 2048) }));
