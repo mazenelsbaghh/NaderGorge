@@ -183,7 +183,7 @@ function AssessmentEditor({ id, kind, surface = 'admin', initialQuestionId, draf
               <label className="space-y-2"><span>عدد الأسئلة المعروضة، فارغ لعرض الكل</span><input type="number" min="1" max={definition.questions.length} className="admin-input w-full" value={definition.displayQuestionCount ?? ''} onChange={event => updateDefinition({ displayQuestionCount: event.target.value ? Number(event.target.value) : null })} /></label>
             </>}
           </div>
-          <ExamEssayGradingSettings mode={definition.essayGradingMode ?? (kind === 'homework' ? 'AutomaticFullCredit' : 'Automatic')}
+          <ExamEssayGradingSettings allowPhotoMode={kind === 'exam'} mode={definition.essayGradingMode ?? (kind === 'homework' ? 'AutomaticFullCredit' : 'Automatic')}
             onChange={essayGradingMode => updateDefinition({ essayGradingMode, ...(kind === 'homework' ? { homeworkGradingVersion: 1 } : {}) })} disabled={busy}
             showPendingResults={definition.showResultsWhileEssayPending ?? false}
             onPendingResultsChange={showResultsWhileEssayPending => updateDefinition({ showResultsWhileEssayPending })} />

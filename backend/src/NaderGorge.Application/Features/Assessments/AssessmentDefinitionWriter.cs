@@ -1,3 +1,4 @@
+using NaderGorge.Domain.Enums;
 using NaderGorge.Domain.Entities;
 using HomeworkEntity = NaderGorge.Domain.Entities.Homework.Homework;
 using HomeworkQuestion = NaderGorge.Domain.Entities.Homework.HomeworkQuestion;
@@ -73,7 +74,7 @@ public static class AssessmentDefinitionWriter
 
     public static void Validate(AssessmentDefinitionSnapshot definition, string kind, Guid assessmentId)
     {
-        if (!Enum.IsDefined(definition.EssayGradingMode)) throw new ArgumentException("اختر طريقة تصحيح مقالي صحيحة.");
+        if (!Enum.IsDefined(definition.EssayGradingMode) || (kind == "homework" && definition.EssayGradingMode == ExamEssayGradingMode.ManualWithPhoto)) throw new ArgumentException("اختر طريقة تصحيح مقالي صحيحة.");
         if (definition.ParentNotification is null) throw new ArgumentException("راجع إعدادات رسالة ولي الأمر.");
         if (definition.SchemaVersion != 1 || definition.Kind != kind || definition.AssessmentId != assessmentId)
             throw new ArgumentException("تعريف الواجب أو الامتحان لا يطابق العنصر المطلوب.");

@@ -10,6 +10,7 @@ import {
   AdminPageSkeleton,
   AdminModal,
 } from "@/components/admin";
+import { EssayPhoto } from "@/components/assessment/EssayPhoto";
 import { teacherService, PendingEssayDto } from "@/services/teacher-service";
 import toast from "react-hot-toast";
 import { sanitizeRichHtml } from '@/lib/sanitize-html';
@@ -112,6 +113,7 @@ export default function TeacherEssaysPageClient() {
           <div>
             <div className="font-bold text-[var(--admin-text)]">{e.studentName}</div>
             <div className="text-xs text-[var(--admin-muted)] mt-0.5">{e.examTitle}</div>
+            {e.photoId && <span className="text-xs font-bold text-[var(--admin-primary)]">إجابة مصوّرة</span>}
           </div>
         </div>
       ),
@@ -247,7 +249,8 @@ export default function TeacherEssaysPageClient() {
                 {/* Student's Answer */}
                 <div className="rounded-2xl border border-[var(--admin-border)] bg-[var(--admin-card)] p-5">
                   <h4 className="text-xs font-black text-[var(--admin-muted)] mb-2">إجابة الطالب:</h4>
-                  <div className="text-sm text-[var(--admin-text)] bg-[var(--admin-bg)] p-4 rounded-xl border border-[var(--admin-border)]/5 leading-relaxed font-mono" dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(selectedEssay.answerText || "لم يكتب الطالب إجابة نصية.") }} />
+                  {selectedEssay.photoId && <EssayPhoto path={`/teacher/essays/${selectedEssay.id}/photo`} />}
+                  {(selectedEssay.answerText || !selectedEssay.photoId) && <div className="text-sm text-[var(--admin-text)] bg-[var(--admin-bg)] p-4 rounded-xl border border-[var(--admin-border)]/5 leading-relaxed font-mono" dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(selectedEssay.answerText || "لم يكتب الطالب إجابة نصية.") }} />}
 
                   {selectedEssay.audioUrl && (
                     <div className="mt-4 p-3 rounded-xl bg-[var(--admin-primary-15)] flex flex-col gap-2">

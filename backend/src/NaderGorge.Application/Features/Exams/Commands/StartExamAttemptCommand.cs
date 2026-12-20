@@ -23,7 +23,8 @@ public record ActiveExamAttemptDto(
     Guid? LessonId,
     Guid? PackageId,
     List<ExamQuestionViewDto> Questions,
-    Guid? RevisionId = null
+    Guid? RevisionId = null,
+    bool AllowEssayPhotos = false
 );
 
 public record ExamQuestionViewDto(Guid Id, string Text, string Type, decimal Points, string? HintText, string? ImageUrl, string? BaseText, int? MistakeStartIndex, int? MistakeEndIndex, List<QuestionOptionViewDto> Options);
@@ -376,7 +377,8 @@ public class StartExamAttemptCommandHandler : IRequestHandler<StartExamAttemptCo
             lesson?.Id,
             lesson?.ContentSection?.Term?.PackageId,
             questionDtos,
-            activeRevision?.Revision?.RequiresCompletion == true ? activeRevision.RevisionId : null
+            activeRevision?.Revision?.RequiresCompletion == true ? activeRevision.RevisionId : null,
+            exam.EssayGradingMode == ExamEssayGradingMode.ManualWithPhoto
         );
 
         return ApiResponse<ActiveExamAttemptDto>.Ok(dto);

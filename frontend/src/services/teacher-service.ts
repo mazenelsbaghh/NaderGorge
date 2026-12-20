@@ -120,6 +120,7 @@ export interface TeacherStudentDto {
 export type TeacherStudentsExportSelection = { all: true } | { studentIds: string[] };
 
 export interface PendingEssayDto {
+  photoId?: string;
   id: string;
   studentName: string;
   questionText: string;

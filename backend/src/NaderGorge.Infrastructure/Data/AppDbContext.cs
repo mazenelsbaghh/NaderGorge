@@ -115,6 +115,7 @@ public class AppDbContext : DbContext, IAppDbContext
     public DbSet<ExamQuestion> ExamQuestions => Set<ExamQuestion>();
     public DbSet<StudentExamAttempt> StudentExamAttempts => Set<StudentExamAttempt>();
     public DbSet<StudentAnswer> StudentAnswers => Set<StudentAnswer>();
+    public DbSet<ExamEssayPhoto> ExamEssayPhotos => Set<ExamEssayPhoto>();
     public DbSet<EssaySubmission> EssaySubmissions => Set<EssaySubmission>();
     public DbSet<PlatformSetting> PlatformSettings => Set<PlatformSetting>();
 
@@ -1535,6 +1536,14 @@ public class AppDbContext : DbContext, IAppDbContext
                 .OnDelete(DeleteBehavior.SetNull);
         });
 
+        modelBuilder.Entity<ExamEssayPhoto>(e =>
+        {
+            e.ToTable("exam_essay_photos");
+            e.HasKey(p => p.Id);
+            e.HasIndex(p => new { p.AttemptId, p.RevisionId, p.ExamQuestionId });
+            e.HasOne<StudentExamAttempt>().WithMany().HasForeignKey(p => p.AttemptId).OnDelete(DeleteBehavior.Cascade);
+        });
+
         // EssaySubmission
         modelBuilder.Entity<EssaySubmission>(e =>
         {
@@ -1542,6 +1551,7 @@ public class AppDbContext : DbContext, IAppDbContext
             e.HasKey(es => es.Id);
             e.Property(es => es.AiInitialScore).HasColumnType("decimal(18,2)");
             e.Property(es => es.TeacherFinalScore).HasColumnType("decimal(18,2)");
+            e.HasOne<ExamEssayPhoto>().WithMany().HasForeignKey(es => es.PhotoId).OnDelete(DeleteBehavior.NoAction);
             e.Property(es => es.AudioUrl).HasMaxLength(2000);
             e.Property(es => es.Status).HasConversion<int>();
             e.HasIndex(es => new { es.Status, es.AiNextRetryAt, es.CreatedAt });

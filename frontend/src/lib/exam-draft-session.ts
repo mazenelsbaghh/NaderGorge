@@ -28,6 +28,25 @@ export function sameExamAnswers(left: Record<string, string>, right: Record<stri
     && Object.entries(left).every(([question, answer]) => right[question] === answer);
 }
 
+// Keep text and photo changes in the same versioned edit stream and conflict resolution.
+export const photoKey = (questionId: string) => `photo:${questionId}`;
+
+function unpackDraft(draft: ExamDraftDto): ExamDraftDto {
+  const answers = { ...draft.answers };
+  for (const [question, id] of Object.entries(draft.photoIds ?? {})) answers[photoKey(question)] = id;
+  return { ...draft, answers };
+}
+
+function packDraft(draft: SaveExamDraftRequest): SaveExamDraftRequest {
+  const answers: Record<string, string> = {};
+  const photoIds: Record<string, string> = {};
+  for (const [key, value] of Object.entries(draft.answers)) {
+    if (key.startsWith('photo:')) photoIds[key.slice(6)] = value;
+    else answers[key] = value;
+  }
+  return { ...draft, answers, photoIds };
+}
+
 export class ExamDraftSession {
   private view: DraftView = { answers: {}, ready: false, status: 'loading' };
   private confirmed: ExamDraftDto = { version: 0, answers: {}, isClosed: false };
@@ -45,7 +64,7 @@ export class ExamDraftSession {
 
   async load(cached: DraftCache | null) {
     try {
-      const server = await this.connection.read();
+      const server = unpackDraft(await this.connection.read());
       this.confirmed = server;
       const dirty = cached && !sameExamAnswers(cached.answers, cached.confirmedAnswers);
       const conflict = dirty && cached.version !== server.version && !sameExamAnswers(cached.answers, server.answers);
@@ -91,7 +110,7 @@ export class ExamDraftSession {
       this.view = { ...this.view, status: 'saving', message: undefined };
       this.callbacks.changed(this.view);
       try {
-        this.confirmed = await this.connection.write(this.pending);
+        this.confirmed = unpackDraft(await this.connection.write(packDraft(this.pending)));
         this.pending = undefined;
         this.view = { ...this.view, savedAt: this.confirmed.savedAt };
         this.publish();
@@ -108,7 +127,7 @@ export class ExamDraftSession {
 
   private recordFailure(error: unknown) {
     const response = (error as { response?: { status?: number; data?: { data?: ExamDraftDto; errors?: string[] } } }).response;
-    this.conflicting = response?.status === 409 ? response.data?.data : undefined;
+    this.conflicting = response?.status === 409 && response.data?.data ? unpackDraft(response.data.data) : undefined;
     const permanent = response?.status !== undefined && response.status >= 400 && response.status < 500
       && ![408, 429].includes(response.status);
     this.view = { ...this.view, status: this.conflicting ? 'conflict' : permanent ? 'closed' : 'offline', message: this.errorMessage(error) };

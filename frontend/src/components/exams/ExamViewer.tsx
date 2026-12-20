@@ -33,6 +33,9 @@ import { resolveMediaUrl } from '@/utils/resolve-media-url';
 import { CountdownTimer } from '@/components/exams/CountdownTimer';
 import { PartialAssessmentResultSummary } from '@/components/assessment/PartialAssessmentResultSummary';
 import { normalizeQuestionRichText } from '@/lib/question-text';
+import { EssayPhoto } from '@/components/assessment/EssayPhoto';
+import { EssayPhotoInput } from './EssayPhotoInput';
+import { photoKey } from '@/lib/exam-draft-session';
 import { useExamDraft } from '@/hooks/use-exam-draft';
 import { useLessonFocusStore } from '@/stores/lesson-focus-store';
 import { FindTheMistakeInteract } from '@/components/exams/FindTheMistakeInteract';
@@ -408,9 +411,10 @@ export function ExamResultPanel({
                       </audio>
                     </span>
                   ) : (
-                    <span className="font-black text-foreground" dir="auto" dangerouslySetInnerHTML={{ __html: normalizeQuestionRichText(q.selectedOptionText || 'لم تُجب') }} />
+                    <span className="font-black text-foreground" dir="auto" dangerouslySetInnerHTML={{ __html: normalizeQuestionRichText(q.selectedOptionText || (q.photoId ? 'إجابة مصوّرة' : 'لم تُجب')) }} />
                   )}
                 </p>
+                {q.photoId && <EssayPhoto path={`/exams/attempts/${result.attemptId}/photos/${q.photoId}`} />}
                 {q.correctOptionText && (
                   <p className="mt-1 text-sm font-bold text-emerald-600 dark:text-emerald-400">
                     الصحيح: <span dir="auto" dangerouslySetInnerHTML={{ __html: normalizeQuestionRichText(q.correctOptionText) }} />
@@ -503,6 +507,7 @@ export function ExamResultPanel({
                     <div className="mt-4 grid gap-3 sm:grid-cols-2">
                       <div className="rounded-xl bg-background/60 border border-border/40 p-4">
                         <p className="text-xs font-black uppercase tracking-widest text-muted-foreground">{q.isAnswered ? 'إجابتك' : 'حالة السؤال'}</p>
+                        {q.photoId && <EssayPhoto path={`/exams/attempts/${result.attemptId}/photos/${q.photoId}`} />}
                         {q.isAnswered ? (
                           q.studentAudioUrl ? (
                             <div className="mt-2">
@@ -514,7 +519,7 @@ export function ExamResultPanel({
                               )}
                             </div>
                           ) : (
-                            <p className="mt-1.5 text-sm font-bold leading-6 text-foreground" dir="auto" dangerouslySetInnerHTML={{ __html: normalizeQuestionRichText(q.selectedOptionText || 'لم تختر إجابة.') }} />
+                            <p className="mt-1.5 text-sm font-bold leading-6 text-foreground" dir="auto" dangerouslySetInnerHTML={{ __html: normalizeQuestionRichText(q.selectedOptionText || (q.photoId ? 'إجابة مصوّرة' : 'لم تختر إجابة.')) }} />
                           )
                         ) : (
                           <p className="mt-1.5 text-sm font-bold leading-6 text-amber-600 dark:text-amber-400">عديت السؤال ده</p>
@@ -577,6 +582,7 @@ function QuestionCard({
   attemptId,
   loading,
   onAnswer,
+  photoInput,
   onSkip,
   onUseFiftyFifty,
   onUseHint,
@@ -595,6 +601,7 @@ function QuestionCard({
   examId: string;
   attemptId: string;
   loading: boolean;
+  photoInput?: React.ReactNode;
   onAnswer: (qId: string, value: string) => void;
   onSkip: () => void;
   onUseFiftyFifty: (hiddenIds: string[]) => void;
@@ -603,7 +610,7 @@ function QuestionCard({
   onUseSwap: (qId: string) => void;
 }) {
   const isSkipped = skipped.has(q.id);
-  const hasAnswer = !!answers[q.id];
+  const hasAnswer = !!(answers[q.id] || answers[photoKey(q.id)]);
   const hintRevealed = revealedHintId === q.id;
   const essayAnswerId = useId();
 
@@ -751,6 +758,7 @@ function QuestionCard({
               disabled={loading}
               onChange={(e) => onAnswer(q.id, e.target.value)}
             />
+            {photoInput}
           </div>
         ) : (
           <div className="space-y-3">
@@ -830,6 +838,29 @@ export function ExamViewer({
   const [skipped, setSkipped] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(false);
   const submittingRef = useRef(false);
+  const uploadRef = useRef<Promise<void> | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [photoError, setPhotoError] = useState('');
+
+  const changePhoto = (questionId: string, file: File | null) => {
+    if (uploadRef.current || submittingRef.current) return;
+    setPhotoError('');
+    if (!file) {
+      draft.edit(photoKey(questionId), '');
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      setPhotoError('اختر صورة لا يزيد حجمها عن ١٠ ميجابايت.');
+      return;
+    }
+    setUploading(true);
+    uploadRef.current = examService.uploadPhoto(examId, attempt, questionId, file)
+      .then(id => { draft.edit(photoKey(questionId), id); })
+      .catch((failure: { response?: { data?: { message?: string } } }) => {
+        setPhotoError(failure.response?.data?.message || 'تعذر رفع الصورة. راجع الاتصال وحاول مرة أخرى.');
+      })
+      .finally(() => { uploadRef.current = null; setUploading(false); });
+  };
   const [result, setResult] = useState<ExamResultDto | null>(null);
   const [error, setError] = useState('');
   const [currentIdx, setCurrentIdx] = useState(0);
@@ -895,6 +926,7 @@ export function ExamViewer({
         });
 
         draft.edit(qId, '');
+        if (answers[photoKey(qId)]) draft.edit(photoKey(qId), '');
         setSkipped(prev => { const next = new Set(prev); next.delete(qId); return next; });
       }
     } catch (err: unknown) {
@@ -908,7 +940,7 @@ export function ExamViewer({
   const handleSubmit = async (isTimeout = false) => {
     if (!draftRestored || submittingRef.current) return;
     if (!isTimeout) {
-      const answeredCount = orderedQuestions.filter(q => answers[q.id]).length;
+      const answeredCount = orderedQuestions.filter(q => answers[q.id] || answers[photoKey(q.id)]).length;
       const missing = orderedQuestions.length - answeredCount;
       if (missing > 0) {
         setPendingMissing(missing);
@@ -921,12 +953,13 @@ export function ExamViewer({
     setError('');
     setShowConfirm(false);
 
-    const submissions: AnswerSubmissionDto[] = orderedQuestions.filter(q => answers[q.id]).map((q) => {
+    const submissions: AnswerSubmissionDto[] = orderedQuestions.filter(q => answers[q.id] || answers[photoKey(q.id)]).map((q) => {
       const qId = q.id;
       if (q.type === 'Essay') {
         return {
           examQuestionId: qId,
-          answerText: answers[qId] || ''
+          answerText: answers[qId] || '',
+          photoId: answers[photoKey(qId)]
         };
       }
       if (q.type === 'FindTheMistake') return { examQuestionId: qId, selectedText: answers[qId] };
@@ -934,6 +967,8 @@ export function ExamViewer({
     });
 
     try {
+      // If the timer expires during upload, flush the new reference before submitting the saved version.
+      await uploadRef.current;
       const savedVersion = await draft.flush();
       const res = await examService.submitExam(examId, attempt.attemptId, submissions, attempt.revisionId, savedVersion);
       draft.finish();
@@ -952,6 +987,7 @@ export function ExamViewer({
   };
 
   const navigateTo = (idx: number) => {
+    setPhotoError('');
     setCurrentIdx(idx);
   };
 
@@ -971,7 +1007,7 @@ export function ExamViewer({
   }
 
   const totalQ = orderedQuestions.length;
-  const answeredCount = orderedQuestions.filter(q => answers[q.id]).length;
+  const answeredCount = orderedQuestions.filter(q => answers[q.id] || answers[photoKey(q.id)]).length;
   const progress = totalQ > 0 ? Math.round((answeredCount / totalQ) * 100) : 0;
   const currentQ = orderedQuestions[currentIdx];
 
@@ -1070,7 +1106,7 @@ export function ExamViewer({
           <div className="flex flex-wrap gap-2">
             {orderedQuestions.map((q, idx) => {
               const isCurrent = idx === currentIdx;
-              const hasAns = !!answers[q.id];
+              const hasAns = !!(answers[q.id] || answers[photoKey(q.id)]);
               const isSkip = skipped.has(q.id) && !hasAns;
               const stateLabel = isCurrent
                 ? 'السؤال الحالي'
@@ -1086,7 +1122,7 @@ export function ExamViewer({
                   key={q.id}
                   type="button"
                   onClick={() => navigateTo(idx)}
-                  disabled={loading}
+                  disabled={loading || uploading}
                   title={`سؤال ${idx + 1}: ${stateLabel}`}
                   aria-label={`سؤال ${idx + 1}: ${stateLabel}`}
                   aria-current={isCurrent ? 'step' : undefined}
@@ -1125,7 +1161,15 @@ export function ExamViewer({
               revealedHintId={revealedHintId}
               examId={examId}
               attemptId={attempt.attemptId}
-              loading={loading || !draftRestored || draft.status === 'closed'}
+              photoInput={attempt.allowEssayPhotos && currentQ.type === 'Essay' && (
+                <>
+                  <EssayPhotoInput attemptId={attempt.attemptId} photoId={answers[photoKey(currentQ.id)]}
+                    busy={uploading} disabled={loading || !draftRestored || draft.status === 'closed'}
+                    onChange={file => changePhoto(currentQ.id, file)} />
+                  {photoError && <p role="alert" className="mt-2 text-sm font-bold text-destructive">{photoError}</p>}
+                </>
+              )}
+              loading={loading || uploading || !draftRestored || draft.status === 'closed'}
               onAnswer={handleAnswer}
               onSkip={() => {
                 setSkipped((prev) => new Set([...prev, currentQ.id]));
@@ -1151,7 +1195,7 @@ export function ExamViewer({
         <button
           type="button"
           onClick={() => navigateTo(currentIdx - 1)}
-          disabled={currentIdx === 0 || loading}
+          disabled={currentIdx === 0 || loading || uploading}
           className="flex min-h-11 items-center gap-2 rounded-2xl border border-border bg-card px-5 py-3 text-sm font-black text-muted-foreground transition hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40"
         >
           <ChevronRight className="h-4 w-4" />
@@ -1162,7 +1206,7 @@ export function ExamViewer({
           <button
             type="button"
             onClick={() => navigateTo(currentIdx + 1)}
-            disabled={loading}
+            disabled={loading || uploading}
             className="flex min-h-11 items-center gap-2 rounded-2xl bg-primary px-6 py-3 text-sm font-black text-primary-foreground shadow-sm transition hover:opacity-90 hover:-translate-y-0.5 disabled:opacity-50"
           >
             التالي
@@ -1172,7 +1216,7 @@ export function ExamViewer({
           <button
             type="button"
             onClick={() => handleSubmit(false)}
-            disabled={loading}
+            disabled={loading || uploading}
             className="flex min-h-11 items-center gap-2 rounded-2xl bg-foreground px-7 py-3 text-sm font-black text-background shadow-sm transition hover:opacity-90 hover:-translate-y-0.5 disabled:opacity-60"
           >
             {loading ? (

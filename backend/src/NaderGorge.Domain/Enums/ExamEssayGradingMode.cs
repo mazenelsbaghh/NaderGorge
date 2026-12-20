@@ -7,5 +7,6 @@ public enum ExamEssayGradingMode
     ModelAnswerOnly = 2,
     AutomaticFullCredit = 3,
     AutomaticFullOrHalfCredit = 4,
-    AutomaticFullOrHalfCreditFrom70Percent = 5
+    AutomaticFullOrHalfCreditFrom70Percent = 5,
+    ManualWithPhoto = 6
 }

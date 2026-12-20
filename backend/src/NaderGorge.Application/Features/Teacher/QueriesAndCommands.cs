@@ -87,7 +87,8 @@ public record PendingEssayDto(
     string? AudioUrl,
     decimal? AiInitialScore,
     string? AiFeedback,
-    decimal MaxPoints
+    decimal MaxPoints,
+    Guid? PhotoId = null
 );
 
 public record GetTeacherProfileQuery(Guid TeacherUserId) : IRequest<ApiResponse<TeacherProfileDto>>;
@@ -329,7 +330,8 @@ public class GetPendingTeacherEssaysQueryHandler : IRequestHandler<GetPendingTea
                 e.AudioUrl,
                 e.AiInitialScore,
                 e.AiFeedback,
-                _db.ExamQuestions.Where(eq => eq.ExamId == e.Attempt.ExamId && eq.QuestionBankItemId == e.QuestionId).Select(eq => (decimal?)eq.Points).FirstOrDefault() ?? e.Question.DefaultPoints
+                _db.ExamQuestions.Where(eq => eq.ExamId == e.Attempt.ExamId && eq.QuestionBankItemId == e.QuestionId).Select(eq => (decimal?)eq.Points).FirstOrDefault() ?? e.Question.DefaultPoints,
+                e.PhotoId
             ))
             .ToListAsync(ct);
 

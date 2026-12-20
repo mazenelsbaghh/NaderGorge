@@ -9,5 +9,6 @@ public sealed class StudentExamDraft
     public long Version { get; set; }
     public Guid LastMutationId { get; set; }
     public string AnswersJson { get; set; } = "{}";
+    public string? PhotoIdsJson { get; set; }
     public DateTime SavedAt { get; set; }
 }

@@ -93,6 +93,7 @@ public interface IAppDbContext
     DbSet<StudentExamAttempt> StudentExamAttempts { get; }
     DbSet<StudentAnswer> StudentAnswers { get; }
     DbSet<StudentExamDraft> StudentExamDrafts { get; }
+    DbSet<ExamEssayPhoto> ExamEssayPhotos { get; }
     DbSet<EssaySubmission> EssaySubmissions { get; }
     DbSet<PlatformSetting> PlatformSettings { get; }
 

@@ -65,6 +65,8 @@ public sealed class ExamRevisionCompletion(IAppDbContext db)
             if (request.Answers.Select(a => a.ExamQuestionId).Distinct().Count() != request.Answers.Count
                 || request.Answers.Any(a => !required.Contains(a.ExamQuestionId)))
                 return ApiResponse<bool>.Fail("يمكن إرسال الأسئلة المضافة فقط؛ إجاباتك السابقة محفوظة.");
+            if (!await ExamEssayPhotos.ValidateSubmissionAsync(db, attempt!, definition, request.Answers, retryCt))
+                return ApiResponse<bool>.Fail(ExamEssayPhotos.InvalidMessage);
             var previousJson = attempt!.DefinitionSnapshotJson;
             CompleteAnswers(attempt, definition, request);
             db.AuditLogs.Add(new AuditLog
@@ -75,6 +77,8 @@ public sealed class ExamRevisionCompletion(IAppDbContext db)
             });
             NotifyAttempt(attempt);
             await db.SaveChangesAsync(retryCt);
+            if (definition.EssayGradingMode == ExamEssayGradingMode.ManualWithPhoto)
+                await ExamEssayPhotos.RemoveUnusedAsync(db, attempt.Id, retryCt);
             await transaction.CommitAsync(retryCt);
             return ApiResponse<bool>.Ok(true);
         }, ct);
@@ -111,7 +115,7 @@ public sealed class ExamRevisionCompletion(IAppDbContext db)
         answer.SelectedOptionId = question.Type == (int)QuestionType.MCQ ? option?.Id : null;
         answer.SubmittedText = question.Type == (int)QuestionType.MCQ ? option?.Text
             : question.Type == (int)QuestionType.FindTheMistake ? provided?.SelectedText?.Trim() : provided?.AnswerText?.Trim();
-        var hasAnswer = !string.IsNullOrWhiteSpace(answer.SubmittedText);
+        var hasAnswer = provided?.PhotoId != null || !string.IsNullOrWhiteSpace(answer.SubmittedText);
         var points = grading.Expired || !hasAnswer ? 0 : AssessmentAttemptRegrader.AutomaticGrade(question,
             new(question.Id, answer.SubmittedText, answer.SelectedOptionId, null, false), "exam");
         answer.PointsAwarded = points ?? 0;
@@ -126,9 +130,10 @@ public sealed class ExamRevisionCompletion(IAppDbContext db)
         var essay = new EssaySubmission
         {
             StudentExamAttemptId = attempt.Id, StudentId = attempt.UserId, QuestionId = question.BankQuestionId,
+            PhotoId = provided?.PhotoId,
             AnswerText = provided?.AnswerText?.Trim() ?? string.Empty,
             Status = grade.Points is not null ? EssaySubmissionStatus.TeacherGraded
-                : grade.Mode == ExamEssayGradingMode.Manual
+                : grade.Mode is ExamEssayGradingMode.Manual or ExamEssayGradingMode.ManualWithPhoto
                     ? EssaySubmissionStatus.WaitTeacher : EssaySubmissionStatus.WaitAI,
             TeacherFinalScore = grade.Points
         };

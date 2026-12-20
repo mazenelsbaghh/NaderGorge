@@ -59,6 +59,18 @@ public class AssessmentReviewController(IMediator mediator) : ControllerBase
     public Task<IActionResult> PreviewExamRevision(Guid id, RevisionPreviewRequest request, CancellationToken ct) =>
         PreviewRevision(AssessmentKind.Exam, id, request, ct);
 
+    [HttpGet("exams/{id:guid}/attempts/{attemptId:guid}/photos/{photoId:guid}"), HasPermission("exams.manage")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<IActionResult> ExamPhoto(Guid id, Guid attemptId, Guid photoId, [FromServices] IAppDbContext db,
+        [FromServices] NaderGorge.Application.Services.TeacherAuthorizationService auth, CancellationToken ct)
+    {
+        if (!await AssessmentAccess.CanGrade(db, auth, Target(AssessmentKind.Exam, id, attemptId), ct)) return Forbid();
+        var jpeg = await db.ExamEssayPhotos.Where(p => p.Id == photoId && p.AttemptId == attemptId
+            && db.EssaySubmissions.Any(e => e.PhotoId == p.Id && e.StudentExamAttemptId == attemptId && e.Attempt.ExamId == id))
+            .Select(p => p.Jpeg).SingleOrDefaultAsync(ct);
+        return jpeg == null ? NotFound() : File(jpeg, "image/jpeg");
+    }
+
     [HttpPut("homework/{id:guid}/definition"), HasPermission("content.manage")]
     public Task<IActionResult> SaveHomeworkRevision(Guid id, RevisionSaveRequest request, CancellationToken ct) =>
         SaveRevision(AssessmentKind.Homework, id, request, ct);

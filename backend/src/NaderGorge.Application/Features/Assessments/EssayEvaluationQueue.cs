@@ -13,7 +13,7 @@ public static class EssayEvaluationQueue
         if (essay.Status != EssaySubmissionStatus.WaitAI) return;
         // Audio still needs a teacher. Text answers can be graded from the question
         // itself when a legacy question has no authored answer key.
-        if (!string.IsNullOrWhiteSpace(essay.AudioUrl) || string.IsNullOrWhiteSpace(questionText))
+        if (essay.PhotoId.HasValue || !string.IsNullOrWhiteSpace(essay.AudioUrl) || string.IsNullOrWhiteSpace(questionText))
         {
             essay.Status = EssaySubmissionStatus.WaitTeacher;
             essay.AiNextRetryAt = null;

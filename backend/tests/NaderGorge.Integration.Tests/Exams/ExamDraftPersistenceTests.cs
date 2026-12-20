@@ -1,4 +1,13 @@
 using MediatR;
+using System.Security.Claims;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using NaderGorge.API.Controllers;
+using NaderGorge.Application.Features.Teacher;
+using NaderGorge.Application.Features.Admin.Commands;
+using NaderGorge.Application.Services;
+using SixLabors.ImageSharp;
+using SixLabors.ImageSharp.PixelFormats;
 using Microsoft.EntityFrameworkCore;
 using NaderGorge.Application.Features.Assessments;
 using NaderGorge.Application.Features.Exams;
@@ -14,6 +23,80 @@ namespace NaderGorge.Integration.Tests.Exams;
 
 public sealed class ExamDraftPersistenceTests
 {
+    [Fact]
+    public async Task PhotoOnlyEssay_RestoresDraftAndReachesTeacherWithoutAutomaticGrading()
+    {
+        await using var fixture = await PostgresAdminAIFixture.CreateAsync();
+        var (scope, answers) = await Seed(fixture, essay: true);
+        await using var db = fixture.CreateDbContext();
+        var attempt = await db.StudentExamAttempts.SingleAsync();
+        var definition = AssessmentDefinitionSnapshot.Read(attempt.DefinitionSnapshotJson!, "exam", scope.ExamId);
+        var essayId = definition.Questions.Single(q => q.Type == (int)QuestionType.Essay).Id;
+        answers.Remove(essayId);
+        var photos = new ExamPhotosController(db) { ControllerContext = Actor(scope.UserId) };
+        using var image = new Image<Rgb24>(36, 48);
+        using var bytes = new MemoryStream();
+        await image.SaveAsPngAsync(bytes);
+        var file = new FormFile(bytes, 0, bytes.Length, "file", "answer.png");
+        Task<IActionResult> Upload(Guid question) => photos.Upload(scope.ExamId, scope.AttemptId, question, null, file, default);
+        Assert.IsType<BadRequestObjectResult>(await Upload(essayId));
+        attempt.DefinitionSnapshotJson = (definition with { EssayGradingMode = ExamEssayGradingMode.ManualWithPhoto }).ToJson();
+        await db.SaveChangesAsync();
+        Assert.IsType<BadRequestObjectResult>(await Upload(answers.Keys.Single()));
+        using var invalid = new MemoryStream("not an image"u8.ToArray());
+        Assert.IsType<BadRequestObjectResult>(await photos.Upload(scope.ExamId, scope.AttemptId, essayId, null,
+            new FormFile(invalid, 0, invalid.Length, "file", "answer.png"), default));
+        Assert.IsType<OkObjectResult>(await Upload(essayId));
+        Assert.IsType<OkObjectResult>(await Upload(essayId));
+        var photo = await db.ExamEssayPhotos.FirstAsync();
+        var selected = new Dictionary<Guid, Guid> { [essayId] = photo.Id };
+        var save = new SaveExamDraftCommandHandler(db);
+        var draft = new SaveExamDraftRequest(0, Guid.NewGuid(), answers, PhotoIds: selected);
+        Assert.False((await save.Handle(new(scope, draft with { PhotoIds = new() { [essayId] = Guid.NewGuid() } }), default)).Success);
+        Assert.True((await save.Handle(new(scope, draft), default)).Success);
+        await using var reopened = fixture.CreateDbContext();
+        var restored = await new GetExamDraftQueryHandler(reopened).Handle(new(scope), default);
+        Assert.Equal(photo.Id, restored.Data!.PhotoIds![essayId]);
+        var teacherId = await reopened.TeacherProfiles.Select(t => t.UserId).SingleAsync();
+        var teacher = new TeacherController(null!, reopened) { ControllerContext = Actor(teacherId) };
+        photos.ControllerContext = Actor(teacherId);
+        Assert.IsType<NotFoundResult>(await photos.ViewPhoto(scope.AttemptId, photo.Id, default));
+
+        var submitted = await new SubmitExamCommandHandler(reopened).Handle(
+            new(scope.ExamId, scope.AttemptId, scope.UserId, [], DraftVersion: restored.Data.Version), default);
+        Assert.True(submitted.Success, submitted.Message);
+        Assert.True(submitted.Data!.Questions.Single(q => q.ExamQuestionId == essayId).IsAnswered);
+        Assert.Equal(photo.Id, await reopened.ExamEssayPhotos.Select(p => p.Id).SingleAsync());
+        Assert.False(await reopened.OutboxEvents.AnyAsync(e => e.Type == "EssayEvaluationQueued"));
+        var queue = await new GetPendingTeacherEssaysQueryHandler(reopened).Handle(new(teacherId), default);
+        var essay = Assert.Single(queue.Data!);
+        Assert.Equal(photo.Id, essay.PhotoId);
+        var otherTeacher = new TeacherProfile { User = new User { FullName = "Another teacher", PhoneNumber = "01000000783", PasswordHash = "test" } };
+        reopened.TeacherProfiles.Add(otherTeacher);
+        await reopened.SaveChangesAsync();
+        var unrelated = new TeacherController(null!, reopened) { ControllerContext = Actor(otherTeacher.UserId) };
+        Assert.IsType<NotFoundResult>(await unrelated.GetEssayPhoto(essay.Id, default));
+        var result = Assert.IsType<FileContentResult>(await teacher.GetEssayPhoto(essay.Id, default));
+        Assert.Equal("image/jpeg", result.ContentType);
+        Assert.Equal(36, Image.Identify(result.FileContents).Width);
+        var grade = await new GradeEssayCommandHandler(reopened, new TeacherAuthorizationService(reopened))
+            .Handle(new(essay.Id, 1, "ممتاز", teacherId), default);
+        Assert.True(grade.Success, grade.Message);
+        var reviewed = await new GetExamAttemptResultQueryHandler(reopened).Handle(new(scope.AttemptId, scope.UserId), default);
+        Assert.Equal(2m, reviewed.Data!.ScoreAchieved);
+        Assert.Equal(photo.Id, reviewed.Data.Questions.Single(q => q.ExamQuestionId == essayId).PhotoId);
+        photos.ControllerContext = Actor(scope.UserId);
+        Assert.IsType<BadRequestObjectResult>(await Upload(essayId));
+    }
+
+    private static ControllerContext Actor(Guid userId) => new()
+    {
+        HttpContext = new DefaultHttpContext
+        {
+            User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, userId.ToString())], "Test"))
+        }
+    };
+
     [Fact]
     public async Task DraftSurvivesNewConnection_WithoutSubmittingOrChangingGrades_AndSubmitUsesConfirmedCopy()
     {

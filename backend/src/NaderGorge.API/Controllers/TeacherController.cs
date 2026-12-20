@@ -251,6 +251,19 @@ public partial class TeacherController : ControllerBase
         return result.Success ? Ok(result) : BadRequest(result);
     }
 
+    [HttpGet("essays/{id:guid}/photo")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<IActionResult> GetEssayPhoto(Guid id, CancellationToken ct)
+    {
+        var context = await ResolveTeacherContextAsync(ct);
+        if (MissingPermission(context, TeacherStaffPermissions.Essays)) return Forbid();
+        var jpeg = await _db.ExamEssayPhotos.Where(p => _db.EssaySubmissions.Any(e => e.Id == id
+            && e.PhotoId == p.Id && e.StudentExamAttemptId == p.AttemptId
+            && e.Question.CreatedByTeacherId == context.TeacherId))
+            .Select(p => p.Jpeg).SingleOrDefaultAsync(ct);
+        return jpeg == null ? NotFound() : File(jpeg, "image/jpeg");
+    }
+
     [HttpPost("essays/{id}/grade")]
     public async Task<IActionResult> GradeEssay(Guid id, [FromBody] GradeEssayRequestDto dto)
     {

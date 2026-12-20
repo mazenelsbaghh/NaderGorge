@@ -7,6 +7,7 @@ export type { ExamEssayGradingMode } from '@/services/exam-service';
 
 const descriptions = {
   Automatic: 'يُصحَّح المقالي تلقائيًا، مع مراعاة إعداد التصحيح اليدوي الخاص بالمدرس.',
+  ManualWithPhoto: 'يقدر الطالب يصوّر إجابته أو يرفع صورة مع النص أو بدونه. يراجع المدرس الإجابة ويحدد الدرجة يدويًا.',
   Manual: 'تظل النتيجة قيد التصحيح حتى يراجع المدرس إجابات المقالي ويعتمد درجاتها.',
   ModelAnswerOnly: 'تظهر الإجابة النموذجية بعد التسليم دون تقييم إجابة الطالب. يُستبعد المقالي من الدرجة النهائية وتُعدَّل درجة النجاح بنفس النسبة.',
 };
@@ -18,12 +19,13 @@ const creditChoices = [
   { mode: 'Automatic', label: 'درجات جزئية', description: 'درجة حسب الأجزاء الصحيحة؛ مثل ربع أو ثلاثة أرباع الدرجة.' },
 ] as const;
 
-export function ExamEssayGradingSettings({ mode, onChange, showPendingResults, onPendingResultsChange, disabled = false }: {
+export function ExamEssayGradingSettings({ mode, allowPhotoMode = true, onChange, showPendingResults, onPendingResultsChange, disabled = false }: {
+  allowPhotoMode?: boolean;
   mode: ExamEssayGradingMode; onChange: (mode: ExamEssayGradingMode) => void; disabled?: boolean;
   showPendingResults: boolean; onPendingResultsChange: (enabled: boolean) => void;
 }) {
   const creditGroupId = useId();
-  const executionMode = mode === 'Manual' || mode === 'ModelAnswerOnly' ? mode : 'Automatic';
+  const executionMode = mode === 'Manual' || mode === 'ManualWithPhoto' || mode === 'ModelAnswerOnly' ? mode : 'Automatic';
   const automatic = executionMode === 'Automatic';
   return (
     <div className="space-y-4">
@@ -33,6 +35,7 @@ export function ExamEssayGradingSettings({ mode, onChange, showPendingResults, o
         onChange={event => onChange(event.target.value as ExamEssayGradingMode)}>
         <option value="Automatic">تصحيح تلقائي</option>
         <option value="Manual">تصحيح يدوي</option>
+        {allowPhotoMode && <option value="ManualWithPhoto">السماح بتصوير الإجابة والتصحيح اليدوي</option>}
         <option value="ModelAnswerOnly">الإجابة النموذجية فقط، بدون تصحيح</option>
       </select>
       <span className="block leading-6 text-[var(--admin-muted)]">{descriptions[executionMode]}</span>

@@ -22,7 +22,8 @@ public record ExamQuestionReviewDto(
     string? GradingFeedback = null,
     decimal? MaximumPoints = null,
     bool IsExcludedFromScore = false,
-    bool IsPendingGrading = false
+    bool IsPendingGrading = false,
+    Guid? PhotoId = null
 );
 
 public record QuestionReviewSnapshot(
@@ -32,7 +33,8 @@ public record QuestionReviewSnapshot(
     decimal PointsAwarded,
     string? StudentAudioUrl = null,
     string? GradingFeedback = null,
-    bool IsPendingGrading = false
+    bool IsPendingGrading = false,
+    Guid? PhotoId = null
 );
 
 internal static class ExamResultBuilder
@@ -96,7 +98,8 @@ internal static class ExamResultBuilder
                     eq.Points,
                     excluded,
                     !resultIsCompleted && !excluded && eq.Question.Type == QuestionType.Essay
-                        && (snapshot?.IsPendingGrading ?? true)
+                        && (snapshot?.IsPendingGrading ?? true),
+                    snapshot?.PhotoId
                 );
             })
             .ToList();
@@ -183,12 +186,12 @@ internal static class ExamResultBuilder
         var awardedPoints = isGraded ? essay.TeacherFinalScore ?? 0m : 0m;
         return new QuestionReviewSnapshot(
             essay.AnswerText,
-            !string.IsNullOrWhiteSpace(essay.AnswerText) || !string.IsNullOrWhiteSpace(essay.AudioUrl),
+            essay.PhotoId.HasValue || !string.IsNullOrWhiteSpace(essay.AnswerText) || !string.IsNullOrWhiteSpace(essay.AudioUrl),
             isGraded && awardedPoints > 0m && awardedPoints >= maximumPoints,
             awardedPoints,
             essay.AudioUrl,
             isGraded ? essay.TeacherFeedback : null,
-            IsPendingGrading: !isGraded);
+            IsPendingGrading: !isGraded, PhotoId: essay.PhotoId);
     }
 
     public static string? GetCorrectReviewText(QuestionBankItem question)

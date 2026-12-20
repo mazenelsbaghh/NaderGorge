@@ -10,9 +10,9 @@ namespace NaderGorge.Application.Features.Exams;
 
 public sealed record ExamDraftScope(Guid ExamId, Guid AttemptId, Guid UserId, Guid? RevisionId);
 public sealed record ExamDraftDto(long Version, Guid? LastMutationId, DateTime? SavedAt,
-    Dictionary<Guid, string> Answers, bool IsClosed);
+    Dictionary<Guid, string> Answers, bool IsClosed, Dictionary<Guid, Guid>? PhotoIds = null);
 public sealed record SaveExamDraftRequest(long ExpectedVersion, Guid MutationId,
-    Dictionary<Guid, string> Answers, Guid? RevisionId = null);
+    Dictionary<Guid, string> Answers, Guid? RevisionId = null, Dictionary<Guid, Guid>? PhotoIds = null);
 
 internal sealed record ExamDraftState(StudentExamAttempt Attempt, AssessmentDefinitionSnapshot Definition)
 {
@@ -69,11 +69,15 @@ internal sealed record ExamDraftState(StudentExamAttempt Attempt, AssessmentDefi
                 || (Guid.TryParse(a.Value, out var optionId) && question.Options.Any(o => o.Id == optionId))));
     }
 
+    public static Dictionary<Guid, Guid> Photos(StudentExamDraft? draft) => draft?.PhotoIdsJson is null
+        ? [] : JsonSerializer.Deserialize<Dictionary<Guid, Guid>>(draft.PhotoIdsJson)!;
+
     public ExamDraftDto View(StudentExamDraft? draft)
     {
         var assigned = EditableQuestions.Select(q => q.Id).ToHashSet();
         var answers = Parse(draft).Where(a => assigned.Contains(a.Key)).ToDictionary(a => a.Key, a => a.Value);
-        return new(draft?.Version ?? 0, draft?.LastMutationId, draft?.SavedAt, answers, IsClosed);
+        return new(draft?.Version ?? 0, draft?.LastMutationId, draft?.SavedAt, answers, IsClosed,
+            Photos(draft).Where(p => assigned.Contains(p.Key)).ToDictionary());
     }
 
     public static Dictionary<Guid, string> Parse(StudentExamDraft? draft) => draft is null
@@ -94,12 +98,14 @@ internal sealed record ExamDraftState(StudentExamAttempt Attempt, AssessmentDefi
         var answers = Parse(draft);
         if (answers.Values.Any(StudentAnswerPolicy.IsAudioReference))
             return ApiResponse<List<AnswerSubmissionDto>>.Fail(StudentAnswerPolicy.AudioDisabledMessage);
-        var submissions = definition.Questions.Where(q => answers.TryGetValue(q.Id, out var answer)
-            && !string.IsNullOrWhiteSpace(answer)).Select(q => q.Type switch
+        var photos = Photos(draft);
+        var submissions = definition.Questions.Where(q => photos.ContainsKey(q.Id)
+            || (answers.TryGetValue(q.Id, out var answer) && !string.IsNullOrWhiteSpace(answer))).Select(q => q.Type switch
             {
                 (int)QuestionType.MCQ => new AnswerSubmissionDto(q.Id, Guid.Parse(answers[q.Id]), null),
                 (int)QuestionType.FindTheMistake => new AnswerSubmissionDto(q.Id, null, null, answers[q.Id]),
-                _ => new AnswerSubmissionDto(q.Id, null, answers[q.Id])
+                _ => new AnswerSubmissionDto(q.Id, null, answers.GetValueOrDefault(q.Id),
+                    PhotoId: photos.TryGetValue(q.Id, out var photoId) ? photoId : null)
             }).ToList();
         return ApiResponse<List<AnswerSubmissionDto>>.Ok(submissions);
     }

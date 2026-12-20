@@ -51,7 +51,7 @@ public sealed class EssayGradingRecoveryService(IAppDbContext db)
             var waitAiDue = essay.Status == EssaySubmissionStatus.WaitAI
                 && (essay.AiNextRetryAt ?? essay.CreatedAt.Add(EssayEvaluationQueue.RecoveryDelay)) <= now;
             var legacyTeacherDue = essay.Status == EssaySubmissionStatus.WaitTeacher
-                && string.IsNullOrWhiteSpace(essay.AudioUrl)
+                && essay.PhotoId == null && string.IsNullOrWhiteSpace(essay.AudioUrl)
                 && essay.AiInitialScore == null
                 && essay.TeacherFinalScore == null
                 && essay.CreatedAt.Add(EssayEvaluationQueue.RecoveryDelay) <= now;
@@ -109,7 +109,7 @@ public sealed class EssayGradingRecoveryService(IAppDbContext db)
         db.EssaySubmissions.AsNoTracking()
             .Where(e => e.Status == EssaySubmissionStatus.WaitTeacher
                 && !TeacherEssayGradingPolicy.ManualTeacherIds(db).Contains(e.Attempt.Exam.CreatedByTeacherId)
-                && (e.AudioUrl == null || e.AudioUrl.Trim() == string.Empty)
+                && e.PhotoId == null && (e.AudioUrl == null || e.AudioUrl.Trim() == string.Empty)
                 && e.AiInitialScore == null
                 && e.TeacherFinalScore == null
                 && e.CreatedAt <= cutoff

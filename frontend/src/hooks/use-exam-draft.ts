@@ -16,7 +16,7 @@ function readAnswers(encoded: string | null): Record<string, string> {
 function readCache(key: string, assigned: Set<string>): DraftCache | null {
   const encoded = localStorage.getItem('exam_draft_sync_' + key);
   const legacy = readAnswers(localStorage.getItem('exam_answers_' + key));
-  const keepAssigned = (answers: Record<string, string>) => Object.fromEntries(Object.entries(answers).filter(([id]) => assigned.has(id)));
+  const keepAssigned = (answers: Record<string, string>) => Object.fromEntries(Object.entries(answers).filter(([id]) => assigned.has(id) || (id.startsWith('photo:') && assigned.has(id.slice(6)))));
   if (!encoded) return { answers: keepAssigned(legacy), confirmedAnswers: {}, version: 0 };
   const cached = JSON.parse(encoded) as DraftCache;
   if (!Number.isSafeInteger(cached.version)) throw new SyntaxError('Invalid exam draft version');

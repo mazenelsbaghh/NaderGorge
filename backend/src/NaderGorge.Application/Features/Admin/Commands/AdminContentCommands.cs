@@ -1613,7 +1613,7 @@ public class AttachHomeworkCommandHandler : IRequestHandler<AttachHomeworkComman
 
     public async Task<ApiResponse<Guid>> Handle(AttachHomeworkCommand request, CancellationToken ct)
     {
-        if (!Enum.IsDefined(request.EssayGradingMode)) return ApiResponse<Guid>.Fail("اختر طريقة تصحيح مقالي صحيحة.");
+        if (!Enum.IsDefined(request.EssayGradingMode) || request.EssayGradingMode == NaderGorge.Domain.Enums.ExamEssayGradingMode.ManualWithPhoto) return ApiResponse<Guid>.Fail("اختر طريقة تصحيح مقالي صحيحة.");
         if (request.CurrentUserId.HasValue)
         {
             var canAccess = await _auth.CanAccessLessonAsync(request.CurrentUserId.Value, request.LessonId, ct);

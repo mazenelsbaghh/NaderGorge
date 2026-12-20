@@ -11,7 +11,7 @@ namespace NaderGorge.Application.Features.Exams.Commands;
 
 public record SubmitExamCommand(Guid ExamId, Guid AttemptId, Guid UserId, List<AnswerSubmissionDto> Answers, Guid? RevisionId = null, long? DraftVersion = null) : IRequest<ApiResponse<ExamResultDto>>;
 
-public record AnswerSubmissionDto(Guid ExamQuestionId, Guid? SelectedOptionId, string? AnswerText, string? SelectedText = null, string? AudioUrl = null);
+public record AnswerSubmissionDto(Guid ExamQuestionId, Guid? SelectedOptionId, string? AnswerText, string? SelectedText = null, string? AudioUrl = null, Guid? PhotoId = null);
 
 public record ExamResultDto(Guid AttemptId, decimal? ScoreAchieved, decimal? TotalScore, bool IsPassed, bool BlocksNextLesson, string Evaluation, bool IsTimeExpired, string ResultState, Guid? LessonId, Guid? PackageId, List<ExamQuestionReviewDto> Questions, PartialExamResultDto? PartialResult = null, bool AllowRetake = true, bool AnswersVisible = true, Guid? ExamId = null, string EssayScoreStatus = "NotApplicable", bool ScoreVisible = true);
 
@@ -168,6 +168,9 @@ public class SubmitExamCommandHandler : IRequestHandler<SubmitExamCommand, ApiRe
             .Sum(q => q.Points);
 
         var submittedAnswers = request.Answers ?? new List<AnswerSubmissionDto>();
+        if (submittedAnswers.Any(a => a.PhotoId.HasValue)
+            && !await ExamEssayPhotos.ValidateSubmissionAsync(_db, attempt, AssessmentDefinitionSnapshot.FromExam(exam), submittedAnswers, ct))
+            return ApiResponse<ExamResultDto>.Fail(ExamEssayPhotos.InvalidMessage);
         var questionSnapshotsByQuestion = new Dictionary<Guid, QuestionReviewSnapshot>();
         var hasEssayQuestions = exam.EssayGradingMode != ExamEssayGradingMode.ModelAnswerOnly
             && exam.ExamQuestions.Any(q => q.Question.Type == QuestionType.Essay);
@@ -189,7 +192,7 @@ public class SubmitExamCommandHandler : IRequestHandler<SubmitExamCommand, ApiRe
                     SaveEssayAnswer(questionSnapshotsByQuestion, submission, answer);
                     if (exam.EssayGradingMode != ExamEssayGradingMode.ModelAnswerOnly)
                     {
-                        AddEssaySubmission(request, examQuestion, answer, exam.EssayGradingMode);
+                        AddEssaySubmission(request, examQuestion, answer, exam.EssayGradingMode, submission.PhotoId);
                     }
                     break;
 
@@ -374,6 +377,8 @@ public class SubmitExamCommandHandler : IRequestHandler<SubmitExamCommand, ApiRe
             try
             {
                 await _db.SaveChangesAsync(ct);
+                if (exam.EssayGradingMode == ExamEssayGradingMode.ManualWithPhoto)
+                    await ExamEssayPhotos.RemoveUnusedAsync(_db, attempt.Id, ct);
             }
             catch (DbUpdateException error) when (
                 progressConflictRetries < 2 && IsLessonProgressInsertConflict(error))
@@ -466,18 +471,20 @@ public class SubmitExamCommandHandler : IRequestHandler<SubmitExamCommand, ApiRe
         answer.IsCorrect = false;
         answer.PointsAwarded = 0;
         snapshots[answer.ExamQuestionId] = new(answer.SubmittedText,
-            !string.IsNullOrWhiteSpace(answer.SubmittedText), false, 0, IsPendingGrading: !answer.IsExcludedFromScore);
+            submission.PhotoId.HasValue || !string.IsNullOrWhiteSpace(answer.SubmittedText), false, 0,
+            IsPendingGrading: !answer.IsExcludedFromScore, PhotoId: submission.PhotoId);
     }
 
     private void AddEssaySubmission(SubmitExamCommand request, ExamQuestion question,
-        StudentAnswer answer, ExamEssayGradingMode mode)
+        StudentAnswer answer, ExamEssayGradingMode mode, Guid? photoId = null)
     {
         _db.EssaySubmissions.Add(new EssaySubmission
         {
             StudentId = request.UserId, QuestionId = question.Question.Id,
             StudentExamAttemptId = answer.StudentExamAttemptId,
             AnswerText = answer.SubmittedText ?? string.Empty,
-            Status = mode == ExamEssayGradingMode.Manual
+            PhotoId = photoId,
+            Status = mode is ExamEssayGradingMode.Manual or ExamEssayGradingMode.ManualWithPhoto
                 ? EssaySubmissionStatus.WaitTeacher : EssaySubmissionStatus.WaitAI
         });
     }

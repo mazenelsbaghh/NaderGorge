@@ -26,6 +26,7 @@ public class EssaySubmission : BaseEntity
 
     // Student's answer text
     public string AnswerText { get; set; } = string.Empty;
+    public Guid? PhotoId { get; set; }
     public string? AudioUrl { get; set; }
 
     // AI grading fields

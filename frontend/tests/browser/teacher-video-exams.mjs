@@ -45,6 +45,9 @@ for (const width of [390, 1440]) {
       await secondPart.getByRole('button', { name: 'إنشاء امتحان للبارت', exact: true }).click();
       const title = secondPart.getByPlaceholder('مثال: الاختبار الأول على الدرس');
       await title.fill('امتحان البارت الثاني الجديد');
+      const grading = secondPart.getByRole('combobox', { name: /تصحيح الأسئلة المقالية/ });
+      await grading.selectOption('ManualWithPhoto');
+      assert.equal(await secondPart.getByRole('group', { name: 'توزيع درجة المقالي' }).count(), 0);
       const submit = secondPart.getByRole('button', { name: 'إنشاء امتحان الفيديو', exact: true });
       await submit.click();
       await page.getByText('ليس لديك صلاحية إنشاء هذا الامتحان', { exact: true }).waitFor();
@@ -59,6 +62,7 @@ for (const width of [390, 1440]) {
       assert.equal(await firstPart.getByRole('link').count(), 1);
       assert.equal(submissions.length, 2);
       for (const submission of submissions) {
+        assert.equal(submission.essayGradingMode, 'ManualWithPhoto');
         assert.deepEqual(submission.target, { type: 'Video', id: 'second-part' });
         assert.equal(submission.durationMinutes, undefined);
         assert.equal(submission.displayQuestionCount, undefined);

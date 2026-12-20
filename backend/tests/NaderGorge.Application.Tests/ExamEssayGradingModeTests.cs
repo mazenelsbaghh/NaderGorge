@@ -20,6 +20,8 @@ public class ExamEssayGradingModeTests
     [InlineData(ExamEssayGradingMode.AutomaticFullOrHalfCredit, false, "Pending")]
     [InlineData(ExamEssayGradingMode.AutomaticFullOrHalfCreditFrom70Percent, true, "Pending")]
     [InlineData(ExamEssayGradingMode.AutomaticFullOrHalfCreditFrom70Percent, false, "Pending")]
+    [InlineData(ExamEssayGradingMode.ManualWithPhoto, true, "PartiallyGraded")]
+    [InlineData(ExamEssayGradingMode.ManualWithPhoto, false, "PartiallyGraded")]
     [InlineData(ExamEssayGradingMode.Manual, true, "PartiallyGraded")]
     [InlineData(ExamEssayGradingMode.Manual, false, "PartiallyGraded")]
     [InlineData(ExamEssayGradingMode.ModelAnswerOnly, true, "Completed")]
@@ -69,10 +71,10 @@ public class ExamEssayGradingModeTests
             Assert.False(reopened.Data.IsPassed);
             Assert.Null(review.CorrectOptionText);
             var essay = Assert.Single(await db.EssaySubmissions.ToListAsync());
-            Assert.Equal(mode == ExamEssayGradingMode.Manual ? EssaySubmissionStatus.WaitTeacher
+            Assert.Equal(mode is ExamEssayGradingMode.Manual or ExamEssayGradingMode.ManualWithPhoto ? EssaySubmissionStatus.WaitTeacher
                 : EssaySubmissionStatus.WaitAI, essay.Status);
         }
-        Assert.Equal(mode is not (ExamEssayGradingMode.Manual or ExamEssayGradingMode.ModelAnswerOnly) ? 1 : 0,
+        Assert.Equal(mode is not (ExamEssayGradingMode.Manual or ExamEssayGradingMode.ManualWithPhoto or ExamEssayGradingMode.ModelAnswerOnly) ? 1 : 0,
             await db.OutboxEvents.CountAsync(e => e.Type == "EssayEvaluationQueued"));
     }
 

@@ -3,7 +3,7 @@ import type { PartialAssessmentResultDto } from './assessment-result';
 import apiClient from './api-client';
 import { invalidateMany } from '@/lib/cache-invalidation';
 
-export type ExamEssayGradingMode = 'Automatic' | 'AutomaticFullCredit' | 'AutomaticFullOrHalfCredit' | 'AutomaticFullOrHalfCreditFrom70Percent' | 'Manual' | 'ModelAnswerOnly';
+export type ExamEssayGradingMode = 'Automatic' | 'AutomaticFullCredit' | 'AutomaticFullOrHalfCredit' | 'AutomaticFullOrHalfCreditFrom70Percent' | 'Manual' | 'ManualWithPhoto' | 'ModelAnswerOnly';
 
 export interface QuestionOptionDto {
   id: string;
@@ -22,6 +22,7 @@ export interface ExamQuestionDto {
 }
 
 export interface ActiveExamAttemptDto {
+  allowEssayPhotos?: boolean;
   revisionId?: string | null;
   attemptId: string;
   title: string;
@@ -42,6 +43,7 @@ export interface SwapQuestionResultDto {
 }
 
 export interface AnswerSubmissionDto {
+  photoId?: string;
   examQuestionId: string;
   selectedOptionId?: string;
   answerText?: string;
@@ -49,6 +51,7 @@ export interface AnswerSubmissionDto {
 }
 
 export interface ExamDraftDto {
+  photoIds?: Record<string, string>;
   version: number;
   lastMutationId?: string | null;
   savedAt?: string | null;
@@ -57,6 +60,7 @@ export interface ExamDraftDto {
 }
 
 export interface SaveExamDraftRequest {
+  photoIds?: Record<string, string>;
   expectedVersion: number;
   mutationId: string;
   answers: Record<string, string>;
@@ -89,6 +93,7 @@ export type ExamResultState = 'Pending' | 'PartiallyGraded' | 'Completed' | 'Req
 export type EssaySubmissionStatus = 'WaitAI' | 'AIScored' | 'WaitTeacher' | 'TeacherGraded';
 
 export interface ExamQuestionReviewDto {
+  photoId?: string;
   examQuestionId: string;
   order: number;
   questionText: string;
@@ -141,6 +146,15 @@ async function recoverSubmittedAttempt(attemptId: string, submissionError: unkno
 }
 
 export const examService = {
+  uploadPhoto: async (examId: string, attempt: ActiveExamAttemptDto, questionId: string, file: File) => {
+    const body = new FormData();
+    body.append('file', file);
+    const response = await apiClient.post<{ data: string }>(
+      `/exams/${examId}/attempts/${attempt.attemptId}/questions/${questionId}/photo`, body,
+      { params: { revisionId: attempt.revisionId }, suppressErrorToast: true, timeout: 35000 },
+    );
+    return response.data.data;
+  },
   getDraft: (examId: string, attemptId: string, revisionId?: string | null) =>
     apiClient.get<{ data: ExamDraftDto }>(`/exams/${examId}/attempts/${attemptId}/draft`, {
       params: { revisionId }, suppressErrorToast: true, timeout: 15000,

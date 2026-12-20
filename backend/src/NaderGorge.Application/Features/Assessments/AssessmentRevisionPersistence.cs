@@ -65,7 +65,7 @@ public sealed class AssessmentRevisionPersistence(IAppDbContext db)
             attempt.DefinitionSnapshotJson, attempt.ScoreAchieved, attempt.IsPassed, attempt.Evaluation,
             attempt.StartedAt, attempt.IsTimeExpired,
             Answers = attempt.Answers.Select(a => new { a.Id, a.ExamQuestionId, a.SelectedOptionId, a.SubmittedText, a.PointsAwarded, a.IsCorrect }),
-            Essays = essays.Select(e => new { e.Id, e.QuestionId, e.AnswerText, e.AudioUrl, e.TeacherFinalScore, e.Status })
+            Essays = essays.Select(e => new { e.Id, e.QuestionId, e.AnswerText, e.AudioUrl, e.PhotoId, e.TeacherFinalScore, e.Status })
         });
         var original = AssessmentDefinitionSnapshot.Read(attempt.DefinitionSnapshotJson!, "exam", attempt.ExamId);
         var submitted = original.Revision is not null || attempt.Evaluation is not null || essays.Count > 0

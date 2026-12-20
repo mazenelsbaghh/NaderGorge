@@ -4652,6 +4652,9 @@ namespace NaderGorge.Infrastructure.Migrations
                     b.Property<Guid?>("GradedByTeacherId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("PhotoId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid>("QuestionId")
                         .HasColumnType("uuid");
 
@@ -4676,6 +4679,8 @@ namespace NaderGorge.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("GradedByTeacherId");
+
+                    b.HasIndex("PhotoId");
 
                     b.HasIndex("QuestionId");
 
@@ -4787,6 +4792,32 @@ namespace NaderGorge.Infrastructure.Migrations
                     b.HasIndex("LessonVideoId");
 
                     b.ToTable("exams", (string)null);
+                });
+
+            modelBuilder.Entity("NaderGorge.Domain.Entities.ExamEssayPhoto", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AttemptId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ExamQuestionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<byte[]>("Jpeg")
+                        .IsRequired()
+                        .HasColumnType("bytea");
+
+                    b.Property<Guid>("RevisionId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AttemptId", "RevisionId", "ExamQuestionId");
+
+                    b.ToTable("exam_essay_photos", (string)null);
                 });
 
             modelBuilder.Entity("NaderGorge.Domain.Entities.ExamQuestion", b =>
@@ -13371,6 +13402,9 @@ namespace NaderGorge.Infrastructure.Migrations
                     b.Property<Guid>("LastMutationId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("PhotoIdsJson")
+                        .HasColumnType("text");
+
                     b.Property<DateTime>("SavedAt")
                         .HasColumnType("timestamp without time zone");
 
@@ -16766,6 +16800,11 @@ namespace NaderGorge.Infrastructure.Migrations
                         .WithMany("EssaySubmissions")
                         .HasForeignKey("GradedByTeacherId");
 
+                    b.HasOne("NaderGorge.Domain.Entities.ExamEssayPhoto", null)
+                        .WithMany()
+                        .HasForeignKey("PhotoId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
                     b.HasOne("NaderGorge.Domain.Entities.QuestionBankItem", "Question")
                         .WithMany()
                         .HasForeignKey("QuestionId")
@@ -16809,6 +16848,15 @@ namespace NaderGorge.Infrastructure.Migrations
                     b.Navigation("CreatedByTeacher");
 
                     b.Navigation("LessonVideo");
+                });
+
+            modelBuilder.Entity("NaderGorge.Domain.Entities.ExamEssayPhoto", b =>
+                {
+                    b.HasOne("NaderGorge.Domain.Entities.StudentExamAttempt", null)
+                        .WithMany()
+                        .HasForeignKey("AttemptId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("NaderGorge.Domain.Entities.ExamQuestion", b =>

@@ -1,6 +1,7 @@
 'use client';
 
 import { useRef, useState, type FormEvent } from 'react';
+import { EssayPhoto } from "@/components/assessment/EssayPhoto";
 import { AdminModal } from '@/components/ui/admin-modal';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import NeumorphButton from '@/components/ui/neumorph-button';
@@ -14,7 +15,7 @@ import { Trash2 } from 'lucide-react';
 interface AnswerReview {
   isExcludedFromScore?: boolean;
   questionId: string; order: number; text: string; imageUrl?: string;
-  answer?: string; audioUrl?: string; correction?: string; maximum: number; score: number | null; aiFeedback?: string | null; aiScore?: number | null;
+  photoId?: string; answer?: string; audioUrl?: string; correction?: string; maximum: number; score: number | null; aiFeedback?: string | null; aiScore?: number | null;
 }
 interface AttemptReview {
   attemptId: string; studentName: string; title: string; score: number; total: number;
@@ -103,7 +104,8 @@ export function AssessmentAttemptReview({ kind, assessmentId, attemptId, student
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={resolveMediaUrl(q.imageUrl)} alt={`صورة السؤال ${index + 1}`} className="max-h-60 max-w-full object-contain" />
           </div>}
-          <div className="rounded-lg bg-[var(--admin-card-soft)] p-3"><p className="mb-1 text-sm font-bold">إجابة الطالب</p><p dir="auto" className="whitespace-pre-wrap break-words">{q.answer || (q.audioUrl ? 'إجابة صوتية' : 'لم يجب')}</p>
+          <div className="rounded-lg bg-[var(--admin-card-soft)] p-3"><p className="mb-1 text-sm font-bold">إجابة الطالب</p><p dir="auto" className="whitespace-pre-wrap break-words">{q.answer || (q.photoId ? 'إجابة مصوّرة' : q.audioUrl ? 'إجابة صوتية' : 'لم يجب')}</p>
+            {q.photoId && <EssayPhoto path={`/admin/exams/${assessmentId}/attempts/${attemptId}/photos/${q.photoId}`} />}
             {q.audioUrl && <audio controls preload="none" className="mt-2 w-full" src={resolveMediaUrl(q.audioUrl)} aria-label={`إجابة السؤال ${index + 1} الصوتية`} />}
           </div>
           {q.correction && <div><p className="text-sm font-bold">الإجابة المرجعية</p><div dir="auto" dangerouslySetInnerHTML={{ __html: normalizeQuestionRichText(q.correction) }} /></div>}
