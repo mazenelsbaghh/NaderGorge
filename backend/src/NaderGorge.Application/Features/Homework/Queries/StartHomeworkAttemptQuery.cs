@@ -24,7 +24,8 @@ public record StartHomeworkAttemptDto(
     int? DurationMinutes,
     int? RemainingSeconds,
     List<HomeworkQuestionDto> Questions,
-    Guid? RevisionId = null
+    Guid? RevisionId = null,
+    bool AllowEssayPhotos = false
 );
 
 public record HomeworkQuestionDto(
@@ -273,7 +274,8 @@ public class StartHomeworkAttemptQueryHandler : IRequestHandler<StartHomeworkAtt
                 durationMinutes,
                 remainingSeconds,
                 submission.Status == SubmissionStatus.PendingReview ? [] : questions,
-                revisionDefinition?.Revision?.RequiresCompletion == true ? revisionDefinition.RevisionId : null
+                revisionDefinition?.Revision?.RequiresCompletion == true ? revisionDefinition.RevisionId : null,
+                submission.Status == SubmissionStatus.InProgress && homework.EssayGradingMode == ExamEssayGradingMode.ManualWithPhoto
             ));
         }
 
@@ -306,7 +308,8 @@ public class StartHomeworkAttemptQueryHandler : IRequestHandler<StartHomeworkAtt
             newSubmission.StartedAt,
             defaultDurationMinutes,
             defaultDurationMinutes * 60,
-            questions
+            questions,
+            AllowEssayPhotos: homework.EssayGradingMode == ExamEssayGradingMode.ManualWithPhoto
         ));
     }
 

@@ -92,6 +92,19 @@ public class AssessmentReviewController(IMediator mediator) : ControllerBase
         return response.Success ? Ok(response) : BadRequest(response);
     }
 
+    [HttpGet("homework/{id:guid}/submissions/{attemptId:guid}/photos/{photoId:guid}"), HasPermission("content.manage")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<IActionResult> HomeworkPhoto(Guid id, Guid attemptId, Guid photoId, [FromServices] IAppDbContext db,
+        [FromServices] NaderGorge.Application.Services.TeacherAuthorizationService auth, CancellationToken ct)
+    {
+        if (!await AssessmentAccess.CanGrade(db, auth, Target(AssessmentKind.Homework, id, attemptId), ct)) return Forbid();
+        var jpeg = await db.HomeworkEssayPhotos.Where(p => p.Id == photoId && p.SubmissionId == attemptId
+            && db.HomeworkAnswers.Any(a => a.PhotoId == p.Id && a.HomeworkSubmissionId == attemptId
+                && a.Submission.HomeworkId == id && a.Submission.SubmittedAt != null))
+            .Select(p => p.Jpeg).SingleOrDefaultAsync(ct);
+        return jpeg == null ? NotFound() : File(jpeg, "image/jpeg");
+    }
+
     [HttpGet("homework/{id:guid}/submissions/{attemptId:guid}/review"), HasPermission("content.manage")]
     public async Task<IActionResult> HomeworkReview(Guid id, Guid attemptId, CancellationToken ct) =>
         Ok(await mediator.Send(new GetAssessmentReviewQuery(Target(AssessmentKind.Homework, id, attemptId)), ct));

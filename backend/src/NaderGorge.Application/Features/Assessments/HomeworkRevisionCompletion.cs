@@ -2,7 +2,9 @@ using System.Data;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using NaderGorge.Application.Common;
+using NaderGorge.Application.Features.Homework;
 using NaderGorge.Application.Features.Homework.Commands;
+using NaderGorge.Application.Features.Exams;
 using NaderGorge.Application.Services;
 using NaderGorge.Domain.Entities;
 using NaderGorge.Domain.Entities.Homework;
@@ -47,6 +49,7 @@ public sealed class HomeworkRevisionCompletion(IAppDbContext db)
         {
             db.ClearTrackedChanges();
             await using var transaction = await db.BeginTransactionAsync(IsolationLevel.Serializable, retryCt);
+            await HomeworkEssayPhotos.LockAsync(db, submissionId, retryCt);
             var submission = await db.HomeworkSubmissions.Include(s => s.Answers)
                 .SingleOrDefaultAsync(s => s.Id == submissionId && s.StudentId == request.StudentId && s.HomeworkId == request.HomeworkId, retryCt);
             if (submission?.DefinitionSnapshotJson is null || submission.Status != SubmissionStatus.InProgress)
@@ -59,6 +62,8 @@ public sealed class HomeworkRevisionCompletion(IAppDbContext db)
             if (request.Answers.Select(a => a.QuestionId).Distinct().Count() != request.Answers.Count
                 || request.Answers.Any(a => !required.Contains(a.QuestionId)))
                 return ApiResponse<bool>.Fail("يمكن إرسال إجابات الأسئلة المطلوبة للاستكمال فقط؛ الإجابات القديمة محفوظة.");
+            if (!await HomeworkEssayPhotos.ValidAsync(db, submission.Id, definition, request, retryCt))
+                return ApiResponse<bool>.Fail(ExamEssayPhotos.InvalidMessage);
             var previousJson = submission.DefinitionSnapshotJson;
             CompleteAnswers(submission, definition, request);
             HomeworkEvaluationQueue.Enqueue(db, submission);
@@ -74,6 +79,7 @@ public sealed class HomeworkRevisionCompletion(IAppDbContext db)
                 PayloadJson = JsonSerializer.Serialize(new { homeworkId = submission.HomeworkId, submissionId = submission.Id, studentId = submission.StudentId })
             });
             await db.SaveChangesAsync(retryCt);
+            await HomeworkEssayPhotos.RemoveUnusedAsync(db, submission.Id, retryCt);
             await transaction.CommitAsync(retryCt);
             return ApiResponse<bool>.Ok(true);
         }, ct);
@@ -94,10 +100,12 @@ public sealed class HomeworkRevisionCompletion(IAppDbContext db)
                 submission.Answers.Add(answer);
                 db.HomeworkAnswers.Add(answer);
             }
-            answer.ProvidedAnswer = provided.GetValueOrDefault(grade.QuestionId)?.ProvidedAnswer ?? string.Empty;
+            var input = provided.GetValueOrDefault(grade.QuestionId);
+            answer.ProvidedAnswer = input?.ProvidedAnswer ?? string.Empty;
+            answer.PhotoId = input?.PhotoId;
             var excluded = questions[grade.QuestionId].Type == (int)NaderGorge.Domain.Entities.QuestionType.Essay
                 && definition.EffectiveEssayGradingMode == NaderGorge.Domain.Enums.ExamEssayGradingMode.ModelAnswerOnly;
-            var points = expired || excluded || string.IsNullOrWhiteSpace(answer.ProvidedAnswer) ? 0
+            var points = expired || excluded || (answer.PhotoId is null && string.IsNullOrWhiteSpace(answer.ProvidedAnswer)) ? 0
                 : AssessmentAttemptRegrader.AutomaticGrade(questions[grade.QuestionId],
                     new(grade.QuestionId, answer.ProvidedAnswer, null, null, false), "homework");
             answer.AwardedScore = points;

@@ -65,6 +65,27 @@ public sealed class HomeworkComingSoonTests
     }
 
     [Fact]
+    public async Task HomeworkAuthorCanSavePhotoGradingAndEditItBackToTextOnly()
+    {
+        await using var db = TestAppDbContextFactory.Create();
+        var lesson = await SeedLessonAsync(db);
+        var handler = new AttachHomeworkCommandHandler(db, new TeacherAuthorizationService(db));
+        var command = CreateAttachCommand(lesson.Id, [new("اشرح", 1, 10, "Essay")], null)
+            with { EssayGradingMode = ExamEssayGradingMode.ManualWithPhoto };
+        var result = await handler.Handle(command, default);
+        Assert.True(result.Success, result.Message);
+        db.ChangeTracker.Clear();
+        var homework = await db.Homeworks.Include(h => h.Questions).SingleAsync(h => h.Id == result.Data);
+        Assert.Equal(ExamEssayGradingMode.ManualWithPhoto, homework.EssayGradingMode);
+        var definition = NaderGorge.Application.Features.Assessments.AssessmentDefinitionSnapshot.FromHomework(homework);
+        NaderGorge.Application.Features.Assessments.AssessmentDefinitionWriter.ApplyHomework(homework,
+            definition with { EssayGradingMode = ExamEssayGradingMode.Manual });
+        Assert.Equal(ExamEssayGradingMode.Manual, homework.EssayGradingMode);
+        NaderGorge.Application.Features.Assessments.AssessmentDefinitionWriter.ApplyHomework(homework, definition);
+        Assert.Equal(ExamEssayGradingMode.ManualWithPhoto, homework.EssayGradingMode);
+    }
+
+    [Fact]
     public async Task EmptyHomeworkSchedule_CanBeSavedAndClearedWithoutPublishedEvent()
     {
         await using var db = TestAppDbContextFactory.Create();

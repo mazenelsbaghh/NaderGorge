@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, useCallback, useId, useEffect } from 'react';
+import { EssayPhotoInput } from '@/components/exams/EssayPhotoInput';
+import { useState, useRef, useCallback, useId, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   CheckCircle2,
@@ -43,12 +44,14 @@ function HomeworkQuestionCard({
   qIndex,
   totalCount,
   answer,
+  photoId,
   onAnswer,
 }: {
   q: StartHomeworkQuestionDto;
   qIndex: number;
   totalCount: number;
   answer: string;
+  photoId?: string;
   onAnswer: (qId: string, value: string) => void;
 }) {
   const essayAnswerId = useId();
@@ -68,7 +71,7 @@ function HomeworkQuestionCard({
             <span className="rounded-full bg-muted px-3 py-1 text-xs font-black text-muted-foreground">
               {q.maxPoints} {q.maxPoints === 1 ? 'نقطة' : 'نقاط'}
             </span>
-            {writtenAnswer.trim() && (
+            {(writtenAnswer.trim() || photoId) && (
               <span className="rounded-full bg-emerald-100 dark:bg-emerald-900/40 px-3 py-1 text-xs font-black text-emerald-700 dark:text-emerald-400">
                 تمت الإجابة ✓
               </span>
@@ -189,6 +192,9 @@ export function HomeworkViewer({
     return () => setFocusMode(false);
   }, [setFocusMode]);
   const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [photos, setPhotos] = useState<Record<string, string>>({});
+  const [uploading, setUploading] = useState(false);
+  const pendingUpload = useRef<Promise<Record<string, string>> | null>(null);
   const [restoredDraftKey, setRestoredDraftKey] = useState<string>();
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<HomeworkResultDto | null>(null);
@@ -203,12 +209,15 @@ export function HomeworkViewer({
   const answerStorageKey = `homework_answers_${attempt.submissionId}${attempt.revisionId ? `_${attempt.revisionId}` : ''}`;
   const totalQ = questions.length;
   const draftReady = restoredDraftKey === answerStorageKey;
-  const submissions: AnswerSubmissionDto[] = questions.flatMap(({ id }) => {
-    const answer = answers[id];
-    return typeof answer === 'string' && answer.trim() && !isLegacyAudioAnswer(answer)
-      ? [{ questionId: id, providedAnswer: answer }]
-      : [];
-  });
+  const photoStorageKey = `${answerStorageKey}_photos`;
+  const buildSubmissions = (selected: Record<string, string>): AnswerSubmissionDto[] =>
+    questions.flatMap(({ id, questionType }) => {
+      const value = answers[id];
+      const text = typeof value === 'string' && value.trim() && !isLegacyAudioAnswer(value) ? value : '';
+      const photoId = attempt.allowEssayPhotos && questionType === 1 ? selected[id] : undefined;
+      return text || photoId ? [{ questionId: id, providedAnswer: text, ...(photoId ? { photoId } : {}) }] : [];
+    });
+  const submissions = buildSubmissions(photos);
   const answeredQuestionIds = new Set(submissions.map(({ questionId }) => questionId));
   const answeredCount = submissions.length;
   const pendingMissing = totalQ - answeredCount;
@@ -219,6 +228,7 @@ export function HomeworkViewer({
   useEffect(() => {
     const key = answerStorageKey;
     setAnswers({});
+    setPhotos({});
     setCurrentIdx(0);
     setResult(null);
     try {
@@ -227,12 +237,45 @@ export function HomeworkViewer({
         const draft: unknown = JSON.parse(saved);
         if (draft && typeof draft === 'object' && !Array.isArray(draft)) setAnswers(draft as Record<string, string>);
       }
+      if (attempt.allowEssayPhotos) {
+        const savedPhotos = JSON.parse(localStorage.getItem(photoStorageKey) || '{}');
+        if (savedPhotos && typeof savedPhotos === 'object') {
+          setPhotos(Object.fromEntries(Object.entries(savedPhotos).filter((entry): entry is [string, string] =>
+            typeof entry[1] === 'string' && /^[a-z0-9-]+$/i.test(entry[1]))));
+        }
+      }
     } catch {
       // A corrupt or inaccessible draft cannot be restored.
     } finally {
       setRestoredDraftKey(key);
     }
-  }, [answerStorageKey]);
+  }, [answerStorageKey, attempt.allowEssayPhotos, photoStorageKey]);
+
+  const handlePhoto = async (id: string, file: File | null) => {
+    if (pendingUpload.current || loading || !draftReady) return;
+    setError('');
+    if (file && file.size > 10 * 1024 * 1024) {
+      setError('اختر صورة لا يزيد حجمها عن ١٠ ميجابايت.');
+      return;
+    }
+    const next = { ...photos };
+    const update = async () => {
+      if (file) next[id] = await homeworkService.uploadPhoto(attempt, id, file);
+      else delete next[id];
+      setPhotos(next);
+      try { localStorage.setItem(photoStorageKey, JSON.stringify(next)); }
+      catch { setError('تعذّر حفظ الصورة على الجهاز. سلّم الواجب قبل إغلاق الصفحة.'); }
+      return next;
+    };
+    setUploading(true);
+    pendingUpload.current = update().catch((failure: unknown) => {
+      const apiError = failure as { response?: { data?: { message?: string } } };
+      setError(apiError.response?.data?.message || 'تعذّر رفع الصورة. حاول مرة أخرى.');
+      return photos;
+    });
+    try { await pendingUpload.current; }
+    finally { pendingUpload.current = null; setUploading(false); }
+  };
 
   const handleAnswer = useCallback((qId: string, value: string) => {
     setAnswers((prev) => {
@@ -264,11 +307,14 @@ export function HomeworkViewer({
     setShowConfirm(false);
 
     try {
-      await homeworkService.submitHomework(homeworkId, submissions, attempt.revisionId);
+      // If time expires during upload, include the finished attachment in the timed submission.
+      const finalAnswers = pendingUpload.current ? buildSubmissions(await pendingUpload.current) : submissions;
+      await homeworkService.submitHomework(homeworkId, finalAnswers, attempt.revisionId);
       
       // Clear localStorage answers and timer on success
       const key = answerStorageKey;
       localStorage.removeItem(key);
+      localStorage.removeItem(photoStorageKey);
       localStorage.removeItem(`homework_attempt_${homeworkId}_start_time`);
 
       const res = await homeworkService.getHomeworkResult(homeworkId);
@@ -426,8 +472,13 @@ export function HomeworkViewer({
                 qIndex={currentIdx}
                 totalCount={totalQ}
                 answer={typeof answers[currentQ.id] === 'string' ? answers[currentQ.id] : ''}
+                photoId={photos[currentQ.id]}
                 onAnswer={handleAnswer}
               />
+              {attempt.allowEssayPhotos && currentQ.questionType === 1 && (
+                <EssayPhotoInput kind="homework" attemptId={attempt.submissionId} photoId={photos[currentQ.id]}
+                  busy={uploading} disabled={loading || !draftReady} onChange={file => void handlePhoto(currentQ.id, file)} />
+              )}
             </motion.div>
           )}
         </AnimatePresence>
@@ -459,7 +510,7 @@ export function HomeworkViewer({
           <button
             type="button"
             onClick={() => handleSubmit(false)}
-            disabled={loading || !draftReady}
+            disabled={loading || uploading || !draftReady}
             className="flex min-h-11 items-center gap-2 rounded-2xl bg-foreground px-7 py-3 text-sm font-black text-background shadow-sm transition hover:opacity-90 hover:-translate-y-0.5 disabled:opacity-60"
           >
             {loading ? (

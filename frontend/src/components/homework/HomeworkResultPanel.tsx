@@ -1,5 +1,6 @@
 'use client';
 
+import { EssayPhoto } from '@/components/assessment/EssayPhoto';
 import Link from 'next/link';
 import { AnswerGradingFeedback } from '@/components/assessment/AnswerGradingFeedback';
 import { PartialAssessmentResultSummary } from '@/components/assessment/PartialAssessmentResultSummary';
@@ -239,9 +240,10 @@ export function HomeworkResultPanel({
                       </audio>
                     </span>
                   ) : (
-                    <span className="font-black text-foreground" dir="auto" dangerouslySetInnerHTML={{ __html: normalizeQuestionRichText(q.providedAnswer || 'لم تُجب') }} />
+                    <span className="font-black text-foreground" dir="auto" dangerouslySetInnerHTML={{ __html: normalizeQuestionRichText(q.providedAnswer || (q.photoId ? 'إجابة مصوّرة' : 'لم تُجب')) }} />
                   )}
                 </p>
+                {q.photoId && <EssayPhoto path={`/homework/attempts/${result.submissionId}/photos/${q.photoId}`} />}
                 {q.correctAnswer && (
                   <p className="mt-1 text-sm font-bold text-emerald-600 dark:text-emerald-400">
                     الصحيح: <span dir="auto" dangerouslySetInnerHTML={{ __html: normalizeQuestionRichText(q.correctAnswer) }} />
@@ -307,6 +309,7 @@ export function HomeworkResultPanel({
                 <div className="mt-4 grid gap-3 sm:grid-cols-2">
                   <div className="rounded-xl bg-background/60 border border-border/40 p-4">
                     <p className="text-xs font-black uppercase tracking-widest text-muted-foreground">إجابتك</p>
+                    {q.photoId && <EssayPhoto path={`/homework/attempts/${result.submissionId}/photos/${q.photoId}`} />}
                     {q.providedAnswer && (q.providedAnswer.startsWith('/uploads/audio/') || q.providedAnswer.match(/\.(mp3|wav|m4a|webm|ogg|aac|amr|flac)$/i)) ? (
                       <div className="mt-2">
                         <audio controls className="h-9 w-full" preload="none">
@@ -314,7 +317,7 @@ export function HomeworkResultPanel({
                         </audio>
                       </div>
                     ) : (
-                      <p className="mt-1.5 text-sm font-bold leading-6 text-foreground" dir="auto" dangerouslySetInnerHTML={{ __html: normalizeQuestionRichText(q.providedAnswer || 'لم تُجب') }} />
+                      <p className="mt-1.5 text-sm font-bold leading-6 text-foreground" dir="auto" dangerouslySetInnerHTML={{ __html: normalizeQuestionRichText(q.providedAnswer || (q.photoId ? 'إجابة مصوّرة' : 'لم تُجب')) }} />
                     )}
                   </div>
 

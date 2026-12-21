@@ -1,4 +1,5 @@
 using MediatR;
+using NaderGorge.Application.Features.Exams;
 using NaderGorge.Application.Features.Assessments;
 using Microsoft.EntityFrameworkCore;
 using NaderGorge.Application.Common;
@@ -148,6 +149,25 @@ public class SubmitHomeworkCommandHandler : IRequestHandler<SubmitHomeworkComman
             return ApiResponse<bool>.Fail("Homework already submitted.");
         }
 
+        var photoMode = homework.EssayGradingMode == ExamEssayGradingMode.ManualWithPhoto;
+        await using var photoTransaction = photoMode && submission != null
+            ? await _dbContext.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, cancellationToken)
+            : null;
+        if (photoTransaction != null)
+        {
+            await HomeworkEssayPhotos.LockAsync(_dbContext, submission!.Id, cancellationToken);
+            // Compare jsonb inside PostgreSQL so property order and whitespace do not change identity.
+            var unchanged = await _dbContext.HomeworkSubmissions.AnyAsync(s => s.Id == submission.Id
+                && s.Status == SubmissionStatus.InProgress && s.DefinitionSnapshotJson == submission.DefinitionSnapshotJson,
+                cancellationToken);
+            if (!unchanged)
+                return ApiResponse<bool>.Fail("تغيّرت حالة المحاولة. أعد تحميل الواجب.");
+        }
+        if (request.Answers.Any(a => a.PhotoId.HasValue)
+            && !await HomeworkEssayPhotos.ValidAsync(_dbContext, submission?.Id,
+                AssessmentDefinitionSnapshot.Read(definitionJson, "homework", homework.Id), request, cancellationToken))
+            return ApiResponse<bool>.Fail(ExamEssayPhotos.InvalidMessage);
+
         if (submission == null)
         {
             submission = new HomeworkSubmission
@@ -190,6 +210,7 @@ public class SubmitHomeworkCommandHandler : IRequestHandler<SubmitHomeworkComman
                 Id = Guid.NewGuid(),
                 HomeworkSubmissionId = submission.Id,
                 QuestionId = answerInput.QuestionId,
+                PhotoId = answerInput.PhotoId,
                 ProvidedAnswer = answerInput.ProvidedAnswer ?? string.Empty
             };
 
@@ -285,6 +306,12 @@ public class SubmitHomeworkCommandHandler : IRequestHandler<SubmitHomeworkComman
         {
             await _dbContext.SaveChangesAsync(cancellationToken);
 
+            if (photoTransaction != null)
+            {
+                await HomeworkEssayPhotos.RemoveUnusedAsync(_dbContext, submission.Id, cancellationToken);
+                await photoTransaction.CommitAsync(cancellationToken);
+            }
+
             // Enqueue notification payload for parent push notifications
             await _jobEnqueuer.EnqueueJobAsync("notifications", "parent-push", new
             {
@@ -324,12 +351,13 @@ public class SubmitHomeworkCommandHandler : IRequestHandler<SubmitHomeworkComman
     {
         var savedAnswers = await _dbContext.HomeworkAnswers.AsNoTracking()
             .Where(answer => answer.HomeworkSubmissionId == submissionId)
-            .Select(answer => new { answer.QuestionId, answer.ProvidedAnswer })
+            .Select(answer => new { answer.QuestionId, answer.ProvidedAnswer, answer.PhotoId })
             .ToListAsync(ct);
         var requestedAnswers = answers.ToDictionary(answer => answer.QuestionId);
         return savedAnswers.Count == requestedAnswers.Count &&
             savedAnswers.Select(answer => answer.QuestionId).Distinct().Count() == requestedAnswers.Count &&
             savedAnswers.All(saved => requestedAnswers.TryGetValue(saved.QuestionId, out var requested) &&
+                saved.PhotoId == requested.PhotoId &&
                 string.Equals(saved.ProvidedAnswer, requested.ProvidedAnswer ?? string.Empty, StringComparison.Ordinal));
     }
 }

@@ -38,7 +38,7 @@ public static class HomeworkEvaluationQueue
         return definition.Questions.Where(q => q.Type == (int)NaderGorge.Domain.Entities.Homework.QuestionType.Essay
             && !string.IsNullOrWhiteSpace(q.Text)
             && definition.Revision?.Answers.Any(a => a.QuestionId == q.Id && a.Excluded) != true)
-            .Join(submission.Answers.Where(a => a.AwardedScore is null && !a.ProvidedAnswer.StartsWith("/uploads/audio/", StringComparison.Ordinal)),
+            .Join(submission.Answers.Where(a => a.PhotoId is null && a.AwardedScore is null && !a.ProvidedAnswer.StartsWith("/uploads/audio/", StringComparison.Ordinal)),
                 q => q.Id, a => a.QuestionId,
                 (q, a) => new HomeworkEvaluationQuestion(a.Id, q.Text, a.ProvidedAnswer, q.WrittenCorrection ?? ""))
             .ToArray();

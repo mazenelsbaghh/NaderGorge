@@ -101,6 +101,7 @@ public interface IAppDbContext
     DbSet<Homework> Homeworks { get; }
     DbSet<HomeworkQuestion> HomeworkQuestions { get; }
     DbSet<HomeworkSubmission> HomeworkSubmissions { get; }
+    DbSet<HomeworkEssayPhoto> HomeworkEssayPhotos { get; }
     DbSet<HomeworkAnswer> HomeworkAnswers { get; }
 
     // Phase 2: Gamification

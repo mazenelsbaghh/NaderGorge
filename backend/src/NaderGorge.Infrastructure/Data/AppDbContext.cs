@@ -123,6 +123,7 @@ public class AppDbContext : DbContext, IAppDbContext
     public DbSet<Homework> Homeworks => Set<Homework>();
     public DbSet<HomeworkQuestion> HomeworkQuestions => Set<HomeworkQuestion>();
     public DbSet<HomeworkSubmission> HomeworkSubmissions => Set<HomeworkSubmission>();
+    public DbSet<HomeworkEssayPhoto> HomeworkEssayPhotos => Set<HomeworkEssayPhoto>();
     public DbSet<HomeworkAnswer> HomeworkAnswers => Set<HomeworkAnswer>();
 
     // Phase 2: Gamification
@@ -1599,6 +1600,14 @@ public class AppDbContext : DbContext, IAppDbContext
             e.HasIndex(s => new { s.HomeworkId, s.StudentId }).IsUnique();
         });
 
+        modelBuilder.Entity<HomeworkEssayPhoto>(e =>
+        {
+            e.ToTable("homework_essay_photos");
+            e.HasKey(p => p.Id);
+            e.HasIndex(p => new { p.SubmissionId, p.RevisionId, p.QuestionId });
+            e.HasOne<HomeworkSubmission>().WithMany().HasForeignKey(p => p.SubmissionId).OnDelete(DeleteBehavior.Cascade);
+        });
+
         modelBuilder.Entity<HomeworkAnswer>(e =>
         {
             e.ToTable("homework_answers");
@@ -1606,6 +1615,7 @@ public class AppDbContext : DbContext, IAppDbContext
             e.Property(a => a.PreciseScoreReceived).HasPrecision(18, 2);
             e.Property(a => a.GradingFeedback).HasMaxLength(5000);
             e.Ignore(a => a.AwardedScore);
+            e.HasOne<HomeworkEssayPhoto>().WithMany().HasForeignKey(a => a.PhotoId).OnDelete(DeleteBehavior.NoAction);
             e.HasOne(a => a.Submission).WithMany(s => s.Answers).HasForeignKey(a => a.HomeworkSubmissionId);
             e.HasOne(a => a.Question).WithMany().HasForeignKey(a => a.QuestionId);
         });

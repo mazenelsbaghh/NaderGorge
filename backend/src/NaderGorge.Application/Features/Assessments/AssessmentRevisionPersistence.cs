@@ -20,7 +20,7 @@ public sealed class AssessmentRevisionPersistence(IAppDbContext db)
         {
             submission.DefinitionSnapshotJson, submission.OverallScore, submission.Status, submission.SubmittedAt,
             submission.GradedAt, submission.StartedAt, submission.AssistantReviewerId,
-            Answers = submission.Answers.Select(a => new { a.Id, a.QuestionId, a.ProvidedAnswer, a.ScoreReceived, a.PreciseScoreReceived, a.GradingFeedback })
+            Answers = submission.Answers.Select(a => new { a.Id, a.QuestionId, a.ProvidedAnswer, a.PhotoId, a.ScoreReceived, a.PreciseScoreReceived, a.GradingFeedback })
         });
         var previous = AssessmentDefinitionSnapshot.Read(submission.DefinitionSnapshotJson!, "homework", submission.HomeworkId);
         var submitted = submission.Status != SubmissionStatus.InProgress || previous.Revision is not null;

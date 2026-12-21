@@ -5872,6 +5872,9 @@ namespace NaderGorge.Infrastructure.Migrations
                     b.Property<Guid>("HomeworkSubmissionId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("PhotoId")
+                        .HasColumnType("uuid");
+
                     b.Property<decimal?>("PreciseScoreReceived")
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)");
@@ -5890,9 +5893,37 @@ namespace NaderGorge.Infrastructure.Migrations
 
                     b.HasIndex("HomeworkSubmissionId");
 
+                    b.HasIndex("PhotoId");
+
                     b.HasIndex("QuestionId");
 
                     b.ToTable("homework_answers", (string)null);
+                });
+
+            modelBuilder.Entity("NaderGorge.Domain.Entities.Homework.HomeworkEssayPhoto", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<byte[]>("Jpeg")
+                        .IsRequired()
+                        .HasColumnType("bytea");
+
+                    b.Property<Guid>("QuestionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("RevisionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("SubmissionId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SubmissionId", "RevisionId", "QuestionId");
+
+                    b.ToTable("homework_essay_photos", (string)null);
                 });
 
             modelBuilder.Entity("NaderGorge.Domain.Entities.Homework.HomeworkQuestion", b =>
@@ -17103,6 +17134,11 @@ namespace NaderGorge.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("NaderGorge.Domain.Entities.Homework.HomeworkEssayPhoto", null)
+                        .WithMany()
+                        .HasForeignKey("PhotoId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
                     b.HasOne("NaderGorge.Domain.Entities.Homework.HomeworkQuestion", "Question")
                         .WithMany()
                         .HasForeignKey("QuestionId")
@@ -17112,6 +17148,15 @@ namespace NaderGorge.Infrastructure.Migrations
                     b.Navigation("Question");
 
                     b.Navigation("Submission");
+                });
+
+            modelBuilder.Entity("NaderGorge.Domain.Entities.Homework.HomeworkEssayPhoto", b =>
+                {
+                    b.HasOne("NaderGorge.Domain.Entities.Homework.HomeworkSubmission", null)
+                        .WithMany()
+                        .HasForeignKey("SubmissionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("NaderGorge.Domain.Entities.Homework.HomeworkQuestion", b =>

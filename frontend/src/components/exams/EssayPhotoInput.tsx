@@ -3,13 +3,13 @@
 import { Camera, ImagePlus, Trash2 } from 'lucide-react';
 import { EssayPhoto } from '@/components/assessment/EssayPhoto';
 
-export function EssayPhotoInput({ attemptId, photoId, busy, disabled, onChange }: {
-  attemptId: string; photoId?: string; busy: boolean; disabled: boolean; onChange: (file: File | null) => void;
+export function EssayPhotoInput({ kind = 'exams', attemptId, photoId, busy, disabled, onChange }: {
+  kind?: 'homework' | 'exams'; attemptId: string; photoId?: string; busy: boolean; disabled: boolean; onChange: (file: File | null) => void;
 }) {
   return (
     <div className="mt-3 space-y-2">
       <p className="text-sm font-bold text-muted-foreground">ممكن ترفق صورة واحدة مع إجابتك أو بدل الكتابة. المدرس هيصحّحها يدويًا.</p>
-      {photoId && <EssayPhoto path={`/exams/attempts/${attemptId}/photos/${photoId}`} />}
+      {photoId && <EssayPhoto path={`/${kind}/attempts/${attemptId}/photos/${photoId}`} />}
       <div className="flex flex-wrap gap-2">
         {[true, false].map(camera => (
           <label key={String(camera)} className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-border px-3 text-sm font-black text-primary focus-within:ring-2 focus-within:ring-primary has-disabled:opacity-50">

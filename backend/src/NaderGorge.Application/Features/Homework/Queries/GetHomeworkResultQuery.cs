@@ -51,7 +51,8 @@ public record HomeworkQuestionReviewDto(
     string? ImageUrl,
     string[]? PossibleAnswers,
     string? GradingFeedback = null,
-    bool IsExcludedFromScore = false
+    bool IsExcludedFromScore = false,
+    Guid? PhotoId = null
 );
 
 // Query
@@ -166,7 +167,8 @@ public class GetHomeworkResultQueryHandler : IRequestHandler<GetHomeworkResultQu
                 ImageUrl: question.ImageUrl,
                 PossibleAnswers: question.PossibleAnswers,
                 GradingFeedback: scoreReceived.HasValue ? EssayCreditPolicy.StudentFeedback(answer?.GradingFeedback) : null,
-                IsExcludedFromScore: excluded
+                IsExcludedFromScore: excluded,
+                PhotoId: answer?.PhotoId
             ));
         }
 

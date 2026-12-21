@@ -28,8 +28,13 @@ public sealed class HomeworkSubmissionTests
             Questions = [new HomeworkQuestion { BodyText = "Explain", PointsActive = 10,
                 QuestionType = NaderGorge.Domain.Entities.Homework.QuestionType.Essay }] };
         db.Lessons.Add(lesson); db.Homeworks.Add(homework); await db.SaveChangesAsync();
-        await new StartHomeworkAttemptQueryHandler(db, new HomeworkAllowAccessService(), new HomeworkAllowArchiveAccessService())
+        var attempt = await new StartHomeworkAttemptQueryHandler(db, new HomeworkAllowAccessService(), new HomeworkAllowArchiveAccessService())
             .Handle(new(homework.Id, student.Id), default);
+        Assert.False(attempt.Data!.AllowEssayPhotos);
+        var denied = await NaderGorge.Application.Features.Homework.HomeworkEssayPhotos.UploadAsync(db,
+            homework.Id, attempt.Data.SubmissionId, student.Id, homework.Questions.Single().Id, null,
+            _ => throw new InvalidOperationException("Disabled uploads must not decode files."), default);
+        Assert.False(denied.Success);
         var response = await new SubmitHomeworkCommandHandler(db, new HomeworkNoOpPublisher(), new HomeworkAllowAccessService(),
             new HomeworkNoOpJobEnqueuer(), new HomeworkAllowArchiveAccessService())
             .Handle(new(homework.Id, student.Id, [new(homework.Questions.Single().Id, audio)]), default);
@@ -65,6 +70,7 @@ public sealed class HomeworkSubmissionTests
     [Theory]
     [InlineData(NaderGorge.Domain.Enums.ExamEssayGradingMode.Automatic, true, 10, "PendingReview")]
     [InlineData(NaderGorge.Domain.Enums.ExamEssayGradingMode.Manual, false, 10, "PendingReview")]
+    [InlineData(NaderGorge.Domain.Enums.ExamEssayGradingMode.ManualWithPhoto, false, 10, "PendingReview")]
     [InlineData(NaderGorge.Domain.Enums.ExamEssayGradingMode.ModelAnswerOnly, false, 5, "Graded")]
     public async Task HomeworkGradingModeControlsQueueAndExcludesModelOnlyEssayFromPassScale(
         NaderGorge.Domain.Enums.ExamEssayGradingMode mode, bool queued, decimal maximum, string status)

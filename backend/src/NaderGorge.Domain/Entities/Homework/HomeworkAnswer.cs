@@ -10,6 +10,7 @@ public class HomeworkAnswer
 
     // Either text block for essay or selected key for MCQ
     public string ProvidedAnswer { get; set; } = string.Empty;
+    public Guid? PhotoId { get; set; }
     public int? ScoreReceived { get; set; }
     public decimal? PreciseScoreReceived { get; set; }
     public string? GradingFeedback { get; set; }

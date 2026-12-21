@@ -19,8 +19,7 @@ const creditChoices = [
   { mode: 'Automatic', label: 'درجات جزئية', description: 'درجة حسب الأجزاء الصحيحة؛ مثل ربع أو ثلاثة أرباع الدرجة.' },
 ] as const;
 
-export function ExamEssayGradingSettings({ mode, allowPhotoMode = true, onChange, showPendingResults, onPendingResultsChange, disabled = false }: {
-  allowPhotoMode?: boolean;
+export function ExamEssayGradingSettings({ mode, onChange, showPendingResults, onPendingResultsChange, disabled = false }: {
   mode: ExamEssayGradingMode; onChange: (mode: ExamEssayGradingMode) => void; disabled?: boolean;
   showPendingResults: boolean; onPendingResultsChange: (enabled: boolean) => void;
 }) {
@@ -35,7 +34,7 @@ export function ExamEssayGradingSettings({ mode, allowPhotoMode = true, onChange
         onChange={event => onChange(event.target.value as ExamEssayGradingMode)}>
         <option value="Automatic">تصحيح تلقائي</option>
         <option value="Manual">تصحيح يدوي</option>
-        {allowPhotoMode && <option value="ManualWithPhoto">السماح بتصوير الإجابة والتصحيح اليدوي</option>}
+        <option value="ManualWithPhoto">السماح بتصوير الإجابة والتصحيح اليدوي</option>
         <option value="ModelAnswerOnly">الإجابة النموذجية فقط، بدون تصحيح</option>
       </select>
       <span className="block leading-6 text-[var(--admin-muted)]">{descriptions[executionMode]}</span>

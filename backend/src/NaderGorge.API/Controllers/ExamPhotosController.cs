@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using NaderGorge.API.Extensions;
 using NaderGorge.Application.Features.Exams;
+using NaderGorge.Application.Features.Homework;
 using NaderGorge.Domain.Interfaces;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.Formats;
@@ -38,6 +39,30 @@ public class ExamPhotosController(IAppDbContext db) : ControllerBase
         var userId = User.RequireUserId();
         var jpeg = await db.ExamEssayPhotos.Where(p => p.Id == photoId && p.AttemptId == attemptId
             && db.StudentExamAttempts.Any(a => a.Id == attemptId && a.UserId == userId))
+            .Select(p => p.Jpeg).SingleOrDefaultAsync(ct);
+        return jpeg == null ? NotFound() : File(jpeg, "image/jpeg");
+    }
+
+    [Authorize(Roles = "Student")]
+    [HttpPost("~/api/homework/{homeworkId:guid}/attempts/{attemptId:guid}/questions/{questionId:guid}/photo")]
+    [RequestSizeLimit(11 * 1024 * 1024)]
+    public async Task<IActionResult> UploadHomework(Guid homeworkId, Guid attemptId, Guid questionId,
+        [FromQuery] Guid? revisionId, IFormFile file, CancellationToken ct)
+    {
+        if (file.Length is <= 0 or > 10 * 1024 * 1024)
+            return BadRequest(new { message = "اختر صورة لا يزيد حجمها عن ١٠ ميجابايت." });
+        var result = await HomeworkEssayPhotos.UploadAsync(db, homeworkId, attemptId, User.RequireUserId(),
+            questionId, revisionId, token => Normalize(file, token), ct);
+        return result.Success ? Ok(result) : BadRequest(result);
+    }
+
+    [Authorize(Roles = "Student")]
+    [HttpGet("~/api/homework/attempts/{attemptId:guid}/photos/{photoId:guid}")]
+    public async Task<IActionResult> ViewHomeworkPhoto(Guid attemptId, Guid photoId, CancellationToken ct)
+    {
+        var userId = User.RequireUserId();
+        var jpeg = await db.HomeworkEssayPhotos.Where(p => p.Id == photoId && p.SubmissionId == attemptId
+            && db.HomeworkSubmissions.Any(s => s.Id == attemptId && s.StudentId == userId))
             .Select(p => p.Jpeg).SingleOrDefaultAsync(ct);
         return jpeg == null ? NotFound() : File(jpeg, "image/jpeg");
     }

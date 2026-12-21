@@ -105,7 +105,9 @@ export function AssessmentAttemptReview({ kind, assessmentId, attemptId, student
             <img src={resolveMediaUrl(q.imageUrl)} alt={`صورة السؤال ${index + 1}`} className="max-h-60 max-w-full object-contain" />
           </div>}
           <div className="rounded-lg bg-[var(--admin-card-soft)] p-3"><p className="mb-1 text-sm font-bold">إجابة الطالب</p><p dir="auto" className="whitespace-pre-wrap break-words">{q.answer || (q.photoId ? 'إجابة مصوّرة' : q.audioUrl ? 'إجابة صوتية' : 'لم يجب')}</p>
-            {q.photoId && <EssayPhoto path={`/admin/exams/${assessmentId}/attempts/${attemptId}/photos/${q.photoId}`} />}
+            {q.photoId && <EssayPhoto path={kind === 'homework'
+              ? `/admin/homework/${assessmentId}/submissions/${attemptId}/photos/${q.photoId}`
+              : `/admin/exams/${assessmentId}/attempts/${attemptId}/photos/${q.photoId}`} />}
             {q.audioUrl && <audio controls preload="none" className="mt-2 w-full" src={resolveMediaUrl(q.audioUrl)} aria-label={`إجابة السؤال ${index + 1} الصوتية`} />}
           </div>
           {q.correction && <div><p className="text-sm font-bold">الإجابة المرجعية</p><div dir="auto" dangerouslySetInnerHTML={{ __html: normalizeQuestionRichText(q.correction) }} /></div>}

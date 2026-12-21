@@ -21,10 +21,12 @@ export interface HomeworkDto {
 export interface AnswerSubmissionDto {
     questionId: string;
     providedAnswer: string;
+    photoId?: string;
 }
 
 export interface StartHomeworkAttemptDto {
     revisionId?: string | null;
+    allowEssayPhotos?: boolean;
     homeworkId: string;
     submissionId: string;
     title: string;
@@ -84,6 +86,7 @@ export interface HomeworkQuestionReviewDto {
     questionType: number;
     text: string;
     providedAnswer?: string;
+    photoId?: string | null;
     correctAnswer?: string;
     maxPoints: number;
     scoreReceived?: number | null;
@@ -99,6 +102,16 @@ export interface HomeworkQuestionReviewDto {
 export const homeworkService = {
     getPending: async () => {
         return apiClient.get<{ data: HomeworkDto[] }>('/homework/pending');
+    },
+
+    uploadPhoto: async (attempt: StartHomeworkAttemptDto, questionId: string, file: File) => {
+        const body = new FormData();
+        body.append('file', file);
+        const response = await apiClient.post<{ data: string }>(
+            `/homework/${attempt.homeworkId}/attempts/${attempt.submissionId}/questions/${questionId}/photo`, body,
+            { params: { revisionId: attempt.revisionId }, suppressErrorToast: true, timeout: 35000 },
+        );
+        return response.data.data;
     },
 
     submitHomework: async (homeworkId: string, answers: AnswerSubmissionDto[], revisionId?: string | null) => {

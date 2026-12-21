@@ -1,4 +1,12 @@
 using System.Data.Common;
+using System.Security.Claims;
+using MediatR;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using NaderGorge.API.Controllers;
+using NaderGorge.Application.Interfaces;
+using SixLabors.ImageSharp;
+using SixLabors.ImageSharp.PixelFormats;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using NaderGorge.Application.Features.Admin.Commands;
@@ -1041,6 +1049,86 @@ public sealed class AssessmentReviewPostgresTests
         var saved = await fixture.Db.HomeworkSubmissions.SingleAsync(s => s.Id == seed.Submission.Id);
         Assert.Equal(scenario == "manual-grade" ? 7 : 0, saved.OverallScore);
         Assert.False(await fixture.Db.OutboxEvents.AnyAsync(e => e.Type == "HomeworkGraded"));
+    }
+
+    [Fact]
+    public async Task HomeworkPhotoIsBoundToItsAttemptAndGradedOnlyByItsTeacher()
+    {
+        await using var fixture = new PostgresLiveSupportFixture();
+        await fixture.ResetAsync();
+        var db = fixture.Db;
+        var (homework, previous, teacher) = await Seed(db);
+        var studentId = previous.StudentId;
+        var other = await Teacher(db);
+        db.HomeworkSubmissions.Remove(previous);
+        homework.EssayGradingMode = ExamEssayGradingMode.ManualWithPhoto;
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        var access = new AccessCheckService(db);
+        var started = await new StartHomeworkAttemptQueryHandler(db, access).Handle(new(homework.Id, studentId), default);
+        Assert.True(started.Success, started.Message);
+        Assert.True(started.Data!.AllowEssayPhotos);
+        var attempt = started.Data.SubmissionId;
+        var question = Assert.Single(started.Data.Questions).Id;
+        static ControllerContext Actor(Guid id) => new()
+        {
+            HttpContext = new DefaultHttpContext
+            {
+                User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, id.ToString())], "Test"))
+            }
+        };
+        var photos = new ExamPhotosController(db) { ControllerContext = Actor(studentId) };
+        using var image = new Image<Rgb24>(40, 60);
+        using var bytes = new MemoryStream();
+        await image.SaveAsJpegAsync(bytes);
+        Task<IActionResult> Upload(Guid id) => photos.UploadHomework(homework.Id, attempt, id, null,
+            new FormFile(bytes, 0, bytes.Length, "file", "answer.jpg"), default);
+        Assert.IsType<BadRequestObjectResult>(await Upload(Guid.NewGuid()));
+        Assert.IsType<OkObjectResult>(await Upload(question));
+        var photo = await db.HomeworkEssayPhotos.SingleAsync(p => p.SubmissionId == attempt);
+        Assert.IsType<OkObjectResult>(await Upload(question));
+        photos.ControllerContext = Actor(other.UserId);
+        Assert.IsType<NotFoundResult>(await photos.ViewHomeworkPhoto(attempt, photo.Id, default));
+        Assert.IsType<BadRequestObjectResult>(await Upload(question));
+        photos.ControllerContext = Actor(studentId);
+        Assert.IsType<FileContentResult>(await photos.ViewHomeworkPhoto(attempt, photo.Id, default));
+
+        var auth = new TeacherAuthorizationService(db);
+        var reviews = new AssessmentReviewController(null!) { ControllerContext = Actor(teacher.UserId) };
+        Task<IActionResult> Read() => reviews.HomeworkPhoto(homework.Id, attempt, photo.Id, db, auth, default);
+        Assert.IsType<NotFoundResult>(await Read());
+        var effects = new HomeworkEffects();
+        var submit = new SubmitHomeworkCommandHandler(db, effects, access, effects);
+        SubmitHomeworkCommand WithPhoto(Guid? id) => new(homework.Id, studentId, [new(question, "", id)]);
+        Assert.False((await submit.Handle(WithPhoto(Guid.NewGuid()), default)).Success);
+        var sent = await submit.Handle(WithPhoto(photo.Id), default);
+        Assert.True(sent.Success, sent.Message);
+        db.ChangeTracker.Clear();
+        Assert.True((await submit.Handle(WithPhoto(photo.Id), default)).Success);
+        Assert.False((await submit.Handle(WithPhoto(null), default)).Success);
+        Assert.IsType<BadRequestObjectResult>(await Upload(question));
+        Assert.Single(await db.HomeworkEssayPhotos.Where(p => p.SubmissionId == attempt).ToListAsync());
+        Assert.False(await db.OutboxEvents.AnyAsync(e => e.Type == HomeworkEvaluationQueue.EventType));
+        var target = new AssessmentTarget(AssessmentKind.Homework, homework.Id, attempt, teacher.UserId);
+        var review = await new GetAssessmentReviewQueryHandler(db, auth).Handle(new(target), default);
+        Assert.Equal(photo.Id, Assert.Single(review.Data!.Questions).PhotoId);
+        Assert.Equal("PendingReview", review.Data.Status);
+        Assert.IsType<FileContentResult>(await Read());
+        reviews.ControllerContext = Actor(other.UserId);
+        Assert.IsType<ForbidResult>(await Read());
+        var grade = await new GradeAssessmentCommandHandler(db, auth).Handle(new(target, [new(question, 3)], "جيد"), default);
+        Assert.True(grade.Success, grade.Message);
+        var result = await new GetHomeworkResultQueryHandler(db, access).Handle(new(homework.Id, studentId), default);
+        Assert.Equal(15m, result.Data!.Score);
+        Assert.Equal(photo.Id, Assert.Single(result.Data.QuestionReviews).PhotoId);
+    }
+
+    private sealed class HomeworkEffects : IPublisher, IJobEnqueuer
+    {
+        public Task EnqueueJobAsync<T>(string queueName, string jobName, T data) => Task.CompletedTask;
+        public Task Publish(object notification, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task Publish<T>(T notification, CancellationToken cancellationToken = default) where T : INotification => Task.CompletedTask;
     }
 
     private static async Task<(Homework Homework, HomeworkSubmission Submission, TeacherProfile Teacher)> Seed(AppDbContext db)

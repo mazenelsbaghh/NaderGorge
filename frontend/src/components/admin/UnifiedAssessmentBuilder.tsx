@@ -301,7 +301,7 @@ export function UnifiedAssessmentBuilder({
                 </Checkbox>
               </div>
 
-              <ExamEssayGradingSettings allowPhotoMode={isExam} mode={essayGradingMode} onChange={setEssayGradingMode} disabled={saving}
+              <ExamEssayGradingSettings mode={essayGradingMode} onChange={setEssayGradingMode} disabled={saving}
                 showPendingResults={showResultsWhileEssayPending} onPendingResultsChange={setShowResultsWhileEssayPending} />
 
               <ExamSingleAttemptSwitch kind={type} enabled={singleAttemptOnly} onChange={setSingleAttemptOnly} disabled={saving} />
