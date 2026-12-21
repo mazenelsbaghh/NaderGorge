@@ -123,3 +123,43 @@ test('discarding a session absent after restart clears only that account credent
   await sessions.logout('session-a'); await sessions.logout('session-a');
   assert.deepEqual([...auth], ['support-b']); sessions.close();
 });
+
+test('a delayed disconnect is refreshed from the matching current session only', async () => {
+  const { BaileysSessions } = await import('./sessions.js');
+  const sessions = new BaileysSessions({} as never, {} as never);
+  sessions['sessions'].set('a', { state: 'open', socket: { user: { id: '201000000001@s.whatsapp.net' } } } as never);
+  const delayed = { sessionId: 'a', event: 'connection', data: { state: 'close' } };
+  assert.deepEqual(await sessions.prepareCallback(delayed), {
+    ...delayed, data: { state: 'open', wuid: '201000000001@s.whatsapp.net' },
+  });
+  await assert.rejects(sessions.prepareCallback({ ...delayed, sessionId: 'b' }), /restore pending/);
+});
+
+test('live manual messages remain history for the backend but are scheduled separately from sync', async () => {
+  const { BaileysSessions } = await import('./sessions.js');
+  const events: unknown[] = [];
+  const store = { manualOnly: async () => true, enqueue: async (_: string, payload: {history: boolean}, source: string) => {
+    events.push([payload.history, source]);
+  } };
+  const sessions = new BaileysSessions({} as never, store as never);
+  const item = { key: { remoteJid: '201000000001@s.whatsapp.net', id: 'mock' }, message: { conversation: 'test' } };
+  for (const history of [false, true]) await sessions['receive']('a', { accountId: 'a' } as never, item, history);
+  assert.deepEqual(events, [[true, 'live'], [true, 'history']]);
+});
+
+test('an unresolved sender cannot borrow a mapping from another account', async () => {
+  const { BaileysSessions } = await import('./sessions.js');
+  const sessions = new BaileysSessions({} as never, {} as never);
+  for (const id of ['a', 'b']) {
+    sessions['sessions'].set(id, { socket: { signalRepository: { lidMapping: {
+      getPNForLID: async () => id === 'a' ? '201000000001@s.whatsapp.net' : null,
+    } } } } as never);
+  }
+  const unresolved = { sessionId: 'b', event: 'message', data: { key: { remoteJid: '123@lid' } } };
+  await assert.rejects(sessions.prepareCallback(unresolved), /mapping pending/);
+  const resolved = await sessions.prepareCallback({ ...structuredClone(unresolved), sessionId: 'a' });
+  assert.deepEqual(resolved, { sessionId: 'a', event: 'message', data: {
+    key: { remoteJid: '123@lid', remoteJidAlt: '201000000001@s.whatsapp.net' },
+  } });
+  assert.equal('remoteJidAlt' in unresolved.data.key, false);
+});

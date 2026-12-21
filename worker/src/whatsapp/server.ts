@@ -155,7 +155,6 @@ function mediaBytes(encoded: unknown): Buffer {
 }
 
 let closing = false;
-let delivering = false;
 const server = app.listen(Number(process.env.BAILEYS_PORT ?? 3002), process.env.BAILEYS_HOST ?? '127.0.0.1');
 async function shutdown(): Promise<void> {
   if (closing) return;
@@ -165,11 +164,9 @@ async function shutdown(): Promise<void> {
 lock.on('error', () => { void shutdown(); });
 const heartbeat = setInterval(() => { void lock.query('SELECT 1').catch(() => shutdown()); }, 5000);
 const callbacks = setInterval(() => {
-  if (delivering || closing) return;
-  delivering = true;
+  if (closing) return;
   void store.deliverCallbacks(`${backendUrl.replace(/\/$/, '')}/api/live-support/baileys/webhook`, token, payload => sessions.prepareCallback(payload))
-    .catch(() => console.error('[Baileys] Callback delivery paused; encrypted messages retained.'))
-    .finally(() => { delivering = false; });
+    .catch(() => console.error('[Baileys] Callback delivery paused; encrypted messages retained.'));
 }, 2000);
 process.once('SIGTERM', () => { void shutdown(); });
 process.once('SIGINT', () => { void shutdown(); });

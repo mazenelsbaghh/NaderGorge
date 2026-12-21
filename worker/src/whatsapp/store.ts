@@ -2,9 +2,44 @@ import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from 'node:
 import { BufferJSON, initAuthCreds, proto, type AuthenticationCreds, type AuthenticationState, type SignalDataTypeMap } from '@whiskeysockets/baileys';
 import type { Pool } from 'pg';
 
+type CallbackRow = { Id: string; AccountId: string; Lane: string; Ciphertext: string };
+
+// Rank IDs only. A history import can contain tens of thousands of large encrypted envelopes.
+const dueCallbacks = `SELECT c."Id", c."AccountId", c."Ciphertext", due."Lane"
+  FROM (
+    SELECT "Id", "Lane", row_number() OVER (
+      PARTITION BY "AccountId", "Lane" ORDER BY "NextAttemptAt", "Id"
+    ) AS position
+    FROM (
+      SELECT "Id", "AccountId", "NextAttemptAt",
+        CASE
+          WHEN "EventType"='connection' THEN 'connection'
+          WHEN "Attempts">0 THEN 'retry'
+          WHEN "EventType" IS NULL THEN 'legacy'
+          WHEN "EventType" IN ('contacts','chats') THEN 'directory'
+          WHEN "EventType" IN ('message','history') THEN 'import'
+          WHEN "EventType"='receipt' THEN 'receipt'
+          WHEN "EventType"='live-media' THEN 'media'
+          ELSE 'live'
+        END COLLATE "C" AS "Lane"
+      FROM live_support_baileys_callbacks WHERE "NextAttemptAt"<=NOW()
+    ) classified
+  ) due CROSS JOIN LATERAL (
+    SELECT "Id", "AccountId", "Ciphertext" FROM live_support_baileys_callbacks WHERE "Id"=due."Id" LIMIT 1
+  ) c
+  WHERE due.position<=20 ORDER BY due.position`;
+
+function containsMedia(payload: unknown): boolean {
+  const content = (payload as { data?: { message?: Record<string, unknown> } })?.data?.message;
+  return ['imageMessage', 'audioMessage', 'videoMessage', 'documentMessage'].some(type => content?.[type]);
+}
+
 export class BaileysStateStore {
   private readonly key: Buffer;
   private readonly writes = new Map<string, Promise<void>>();
+  private selecting = false;
+  private readonly inFlightMessages = new Set<string>();
+  private readonly activeBatches = new Set<string>();
   constructor(private readonly pool: Pool, encodedKey: string) {
     this.key = Buffer.from(encodedKey, 'base64');
     if (this.key.length !== 32) throw new Error('BAILEYS_AUTH_KEY must be a base64-encoded 32-byte key.');
@@ -91,35 +126,67 @@ export class BaileysStateStore {
     await this.pool.query('DELETE FROM live_support_baileys_auth WHERE "AccountId"=$1', [accountId]);
   }
 
-  async enqueue(accountId: string, payload: unknown): Promise<void> {
+  async enqueue(accountId: string, payload: unknown, source?: 'live' | 'history'): Promise<void> {
     const id = randomUUID();
-    const eventType = (payload as { event?: string }).event ?? null;
+    // Only the scheduling tag changes. The webhook still receives the original event and history flag.
+    const eventType = source === 'live' && containsMedia(payload)
+      ? 'live-media' : source ?? (payload as { event?: string }).event ?? null;
     await this.pool.query(`INSERT INTO live_support_baileys_callbacks ("Id","AccountId","Ciphertext","EventType","Attempts","NextAttemptAt","CreatedAt")
       VALUES ($1,$2,$3,$4,0,NOW(),NOW())`, [id, accountId, this.encrypt(payload, `callback:${id}`), eventType]);
   }
 
   async deliverCallbacks(url: string, token: string, prepare: (payload: unknown) => Promise<unknown>): Promise<void> {
-    const result = await this.pool.query<{ Id: string; Ciphertext: string }>(
-      `SELECT "Id","Ciphertext" FROM live_support_baileys_callbacks WHERE "NextAttemptAt"<=NOW()
-       ORDER BY CASE WHEN "EventType" IN ('contacts','chats','connection') THEN 0 ELSE 1 END,"CreatedAt" LIMIT 20`);
-    for (const row of result.rows) {
-      try {
-        const payload = await prepare(this.decrypt(row.Ciphertext, `callback:${row.Id}`));
-        const content = (payload as { data?: { message?: Record<string, unknown> } })?.data?.message;
-        // The backend can spend up to 180 seconds downloading any media before persisting it.
-        const hasMedia = ['imageMessage', 'audioMessage', 'videoMessage', 'documentMessage'].some(type => content?.[type]);
-        const timeout = hasMedia ? 200_000 : 20_000;
-        const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Baileys-Token': token },
-          body: JSON.stringify(payload, BufferJSON.replacer), signal: AbortSignal.timeout(timeout) });
-        await response.body?.cancel();
-        // Old backends acknowledge unknown event kinds; retain them until a compatible node handles the import.
-        if (!response.ok || response.headers.get('X-Massar-WhatsApp-Protocol') !== '2') throw new Error('Compatible callback acknowledgment pending');
-        await this.pool.query('DELETE FROM live_support_baileys_callbacks WHERE "Id"=$1', [row.Id]);
-      } catch {
-        // Retain the encrypted payload until the backend acknowledges it; message IDs deduplicate retries.
-        await this.pool.query(`UPDATE live_support_baileys_callbacks SET "Attempts"="Attempts"+1,
-          "NextAttemptAt"=NOW()+INTERVAL '30 seconds' WHERE "Id"=$1`, [row.Id]);
+    // The bridge has a singleton advisory lock. Skip batches busy when the query started,
+    // even if their last row is acknowledged while PostgreSQL returns its snapshot.
+    if (this.selecting) return;
+    this.selecting = true;
+    const busy = new Set(this.activeBatches);
+    const batches = new Map<string, CallbackRow[]>();
+    try {
+      const result = await this.pool.query<CallbackRow>(dueCallbacks);
+      for (const row of result.rows) {
+        const key = `${row.AccountId}:${row.Lane}`;
+        if (busy.has(key)) continue;
+        const rows = batches.get(key) ?? [];
+        rows.push(row);
+        batches.set(key, rows);
       }
+    } finally { this.selecting = false; }
+    await Promise.all([...batches].map(async ([key, rows]) => {
+      this.activeBatches.add(key);
+      try {
+        for (const row of rows) await this.deliverOne(row, url, token, prepare);
+      } finally { this.activeBatches.delete(key); }
+    }));
+  }
+
+  private async deliverOne(row: CallbackRow, url: string, token: string, prepare: (payload: unknown) => Promise<unknown>): Promise<void> {
+    let messageKey: string | undefined;
+    try {
+      const payload = await prepare(this.decrypt(row.Ciphertext, `callback:${row.Id}`));
+      // Live delivery and a history import can contain the same provider message.
+      const event = payload as { event?: string; data?: { key?: { id?: string } } };
+      if (event.event === 'message' && event.data?.key?.id) {
+        const key = JSON.stringify([row.AccountId, event.data.key.id]);
+        if (this.inFlightMessages.has(key)) return;
+        messageKey = key;
+        this.inFlightMessages.add(key);
+      }
+      // The backend can spend up to 180 seconds downloading any media before persisting it.
+      const timeout = containsMedia(payload) ? 200_000 : 20_000;
+      const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Baileys-Token': token },
+        body: JSON.stringify(payload, BufferJSON.replacer), signal: AbortSignal.timeout(timeout) });
+      await response.body?.cancel();
+      // Old backends acknowledge unknown event kinds; retain them until a compatible node handles the import.
+      if (!response.ok || response.headers.get('X-Massar-WhatsApp-Protocol') !== '2') throw new Error('Compatible callback acknowledgment pending');
+      await this.pool.query('DELETE FROM live_support_baileys_callbacks WHERE "Id"=$1', [row.Id]);
+    } catch {
+      // Retain the encrypted payload until the backend acknowledges it; message IDs deduplicate retries.
+      await this.pool.query(`UPDATE live_support_baileys_callbacks SET "Attempts"="Attempts"+1,
+        "NextAttemptAt"=NOW()+INTERVAL '1 second' * LEAST(900,30 * (1 << LEAST("Attempts",5)))
+        WHERE "Id"=$1`, [row.Id]);
+    } finally {
+      if (messageKey) this.inFlightMessages.delete(messageKey);
     }
   }
 }

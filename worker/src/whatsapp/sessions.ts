@@ -56,7 +56,7 @@ export class BaileysSessions {
       retries: this.sessions.get(sessionId)?.retries ?? 0, lastProgressAt: Date.now() };
     this.sessions.set(sessionId, session);
     socket.ev.process(async events => {
-      if (session.stopped) return;
+      if (session.stopped || this.sessions.get(sessionId) !== session) return;
       if (events['creds.update']) {
         try { await auth.saveCreds(); }
         catch (error) { this.recoverSession(sessionId, session, error, 'credentials'); return; }
@@ -130,7 +130,8 @@ export class BaileysSessions {
       void this.synchronizeChats(sessionId, session).catch(error => this.logFailure('chat-sync', error));
     if (state !== 'close' || session.stopped || this.closed) return;
     const status = (error as { output?: { statusCode?: number } } | undefined)?.output?.statusCode;
-    console.error(`[Baileys] connection closed status=${status ?? 'unknown'}.`);
+    const suffix = session.socket.user?.id?.match(/(\d{3})(?::\d+)?@s\.whatsapp\.net$/)?.[1] ?? 'unpaired';
+    console.error(`[Baileys] connection closed status=${typeof status === 'number' ? status : 'unknown'} suffix=${suffix}.`);
     if (status === DisconnectReason.loggedOut || status === DisconnectReason.badSession || status === DisconnectReason.forbidden) {
       session.stopped = true;
       await this.store.clear(session.accountId);
@@ -148,7 +149,7 @@ export class BaileysSessions {
     const profile = contacts?.get(message.key.remoteJidAlt ?? '') ?? contacts?.get(jidNormalizedUser(jid));
     await this.store.enqueue(session.accountId, { sessionId, event: 'message', history: history || await this.store.manualOnly(session.accountId), data: {
       ...message, contactName: profile?.name, contactUsername: profile?.username, groupName: this.chatProfiles.get(sessionId)?.get(jid)?.name,
-      message: content, messageTimestamp: message.messageTimestamp?.toString() } });
+      message: content, messageTimestamp: message.messageTimestamp?.toString() } }, history ? 'history' : 'live');
   }
 
   private async rememberContacts(sessionId: string, session: Session, contacts: Contact[]): Promise<void> {
@@ -193,6 +194,12 @@ export class BaileysSessions {
 
   async prepareCallback(payload: unknown): Promise<unknown> {
     const callback = payload as { sessionId?: string; event?: string; data?: WAMessage };
+    if (callback.event === 'connection' && callback.sessionId) {
+      // An old retry (including a legacy event) must not undo a newer successful pairing.
+      const session = this.sessions.get(callback.sessionId);
+      if (!session) throw new Error('Session restore pending');
+      return { ...callback, data: { state: session.state, wuid: session.socket.user?.id } };
+    }
     if (callback.event === 'chats' && callback.sessionId && Array.isArray(callback.data)) {
       for (const chat of callback.data as WhatsAppChatProfile[]) {
         if (!chat.id.endsWith('@lid')) continue;
