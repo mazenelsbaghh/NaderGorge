@@ -191,6 +191,77 @@ public class TeacherIsolationTests
         Assert.True(resultA.Success);
     }
 
+    // A delegated teacher could edit homework but could not create the lesson exam without a personal teacher profile.
+    [Theory]
+    [InlineData("Lesson", "content", true, true, true)]
+    [InlineData("Video", "finance,content", true, true, true)]
+    [InlineData("Lesson", "finance", true, true, false)]
+    [InlineData("Video", "content", false, true, false)]
+    [InlineData("Lesson", "content", true, false, false)]
+    public async Task InlineExam_UsesTheLessonOwnerAndRequiresActiveContentAccess(
+        string target, string permissions, bool active, bool sameTeacher, bool allowed)
+    {
+        await using var db = TestAppDbContextFactory.Create();
+        var (owner, profile) = await OnboardTeacherAsync(db, "Owner", "01011111111");
+        var role = await db.Roles.SingleAsync(r => r.Type == RoleType.Teacher);
+        var staff = await TestAppDbContextFactory.SeedUserAsync(db, "Team member", "01022222222");
+        db.UserRoles.Add(new UserRole { UserId = staff.Id, RoleId = role.Id });
+        db.TeacherStaffMembers.Add(new TeacherStaffMember
+        {
+            TeacherId = profile.Id, CreatedByTeacherUserId = owner.Id, UserId = staff.Id,
+            IsActive = active, PermissionKeys = permissions
+        });
+        var lessonOwner = sameTeacher ? profile : (await OnboardTeacherAsync(db, "Other", "01033333333")).Profile;
+        var subject = new Subject { Name = "Math" };
+        var package = new Package { Name = "Course", Subject = subject, Teacher = lessonOwner, TargetGrade = "2nd Secondary" };
+        var term = new Term { Title = "Term", Package = package };
+        var section = new ContentSection { Title = "Unit", Term = term };
+        var lesson = new Lesson { Title = "Lesson", ContentSection = section };
+        var video = new LessonVideo { Title = "Part", Lesson = lesson };
+        db.LessonVideos.Add(video);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        var auth = new TeacherAuthorizationService(db);
+        var result = await new CreateInlineExamCommandHandler(db, auth).Handle(new CreateInlineExamCommand
+        {
+            CurrentUserId = staff.Id, Title = "Lesson test", TotalScore = 18, DisplayQuestionCount = 18,
+            EssayGradingMode = ExamEssayGradingMode.ManualWithPhoto, ShowResultsWhileEssayPending = true,
+            Questions = target == "Video"
+                ? [new InlineExamQuestionDto { Text = "Explain", Type = "Essay", Points = 18, Order = 1 }]
+                : [],
+            Target = new ExamTargetDto { Type = target, Id = target == "Lesson" ? lesson.Id : video.Id }
+        }, default);
+
+        Assert.Equal(allowed, result.Success);
+        db.ChangeTracker.Clear();
+        var savedLesson = await db.Lessons.SingleAsync();
+        var savedVideo = await db.LessonVideos.SingleAsync();
+        if (!allowed)
+        {
+            Assert.False(await db.Exams.AnyAsync());
+            Assert.False(await db.QuestionBankItems.AnyAsync());
+            Assert.Null(savedLesson.ExamId);
+            Assert.Null(savedVideo.ExamId);
+            return;
+        }
+
+        var exam = await db.Exams.SingleAsync();
+        Assert.Equal(profile.Id, exam.CreatedByTeacherId);
+        if (target == "Video")
+        {
+            var question = await db.QuestionBankItems.SingleAsync();
+            Assert.Equal(profile.Id, question.CreatedByTeacherId);
+            Assert.Equal(subject.Id, question.SubjectId);
+        }
+        Assert.Equal(target == "Lesson" ? exam.Id : (Guid?)null, savedLesson.ExamId);
+        Assert.Equal(target == "Video" ? exam.Id : (Guid?)null, savedVideo.ExamId);
+        Assert.Equal(18, exam.DisplayQuestionCount);
+        Assert.Equal(ExamEssayGradingMode.ManualWithPhoto, exam.EssayGradingMode);
+        Assert.True(exam.ShowResultsWhileEssayPending);
+        Assert.True(await auth.CanAccessExamAsync(staff.Id, exam.Id, default));
+    }
+
     [Fact]
     public async Task AddQuestionsToExam_IsIsolatedBetweenTeachers()
     {

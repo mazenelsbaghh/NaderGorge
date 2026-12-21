@@ -118,73 +118,22 @@ public class CreateInlineExamCommandHandler : IRequestHandler<CreateInlineExamCo
             _db, request.CurrentUserId, AssessmentParentNotificationSettings.Disabled, ct);
         if (notificationAccessError is not null) return ApiResponse<Guid>.Fail(notificationAccessError);
 
-        // 2. Resolve Teacher and Subject Context
-        var teacherId = Guid.Empty;
-        if (request.CurrentUserId.HasValue)
-        {
-            var user = await _db.Users
-                .Include(u => u.UserRoles).ThenInclude(ur => ur.Role)
-                .Include(u => u.TeacherProfile)
-                .FirstOrDefaultAsync(u => u.Id == request.CurrentUserId.Value, ct);
-
-            if (user != null && user.UserRoles.Any(ur => ur.Role.Type == RoleType.Teacher))
+        // A delegated member may not have a personal teacher profile. The authorized lesson owns the exam.
+        var targetLessonId = lesson?.Id ?? video!.LessonId;
+        var package = await _db.Lessons
+            .Where(l => l.Id == targetLessonId)
+            .Select(l => new
             {
-                if (user.TeacherProfile == null)
-                    return ApiResponse<Guid>.Fail("Teacher profile not onboarded.");
-                teacherId = user.TeacherProfile.Id;
-            }
-        }
+                l.ContentSection.Term.Package.TeacherId,
+                l.ContentSection.Term.Package.SubjectId
+            })
+            .SingleOrDefaultAsync(ct);
 
-        if (teacherId == Guid.Empty)
-        {
-            var targetLessonId = lesson?.Id ?? video?.LessonId;
-            if (targetLessonId.HasValue)
-            {
-                var targetLesson = await _db.Lessons
-                    .Include(l => l.ContentSection)
-                        .ThenInclude(s => s.Term)
-                            .ThenInclude(t => t.Package)
-                    .FirstOrDefaultAsync(l => l.Id == targetLessonId.Value, ct);
-                if (targetLesson?.ContentSection?.Term?.Package != null)
-                {
-                    teacherId = targetLesson.ContentSection.Term.Package.TeacherId;
-                }
-            }
-        }
+        if (package is null || package.TeacherId == Guid.Empty || package.SubjectId == Guid.Empty)
+            return ApiResponse<Guid>.Fail("تعذر تحديد المدرس أو المادة المرتبطة بباقة الحصة.");
 
-        if (teacherId == Guid.Empty)
-        {
-            return ApiResponse<Guid>.Fail("Could not resolve teacher context for the exam.");
-        }
-
-        var subjectId = Guid.Empty;
-        var targetLessonIdForSubject = lesson?.Id ?? video?.LessonId;
-        if (targetLessonIdForSubject.HasValue)
-        {
-            var targetLesson = await _db.Lessons
-                .Include(l => l.ContentSection)
-                    .ThenInclude(s => s.Term)
-                        .ThenInclude(t => t.Package)
-                .FirstOrDefaultAsync(l => l.Id == targetLessonIdForSubject.Value, ct);
-            if (targetLesson?.ContentSection?.Term?.Package != null)
-            {
-                subjectId = targetLesson.ContentSection.Term.Package.SubjectId;
-            }
-        }
-
-        if (subjectId == Guid.Empty)
-        {
-            var firstSubject = await _db.Subjects.FirstOrDefaultAsync(ct);
-            if (firstSubject != null)
-            {
-                subjectId = firstSubject.Id;
-            }
-        }
-
-        if (subjectId == Guid.Empty)
-        {
-            return ApiResponse<Guid>.Fail("Could not resolve subject context for the exam.");
-        }
+        var teacherId = package.TeacherId;
+        var subjectId = package.SubjectId;
 
         var exam = new Exam
         {
