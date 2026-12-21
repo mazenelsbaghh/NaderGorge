@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useCallback } from "react";
-import { Play, Pause, Volume2, Volume1, VolumeX, Maximize, Settings2 } from "lucide-react";
+import { Play, Pause, Volume2, Volume1, VolumeX, Maximize, Settings2, ChevronDown } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { VIDEO_PLAYBACK_RATES } from "@/lib/video-player-provider";
 import { cn } from "@/lib/utils";
@@ -290,7 +290,10 @@ export default function PlayerControls({
   }, [chapters, progress]);
 
   if (compact) {
-    if (!visible) return null;
+    const youtubeHls = provider === 'youtube-hls';
+    // The fullscreen toolbar may time out while a native picker is still open.
+    if (!visible && !(youtubeHls && qualityMenuOpen)) return null;
+    const qualityOptions = [{ id: 'auto', label: 'تلقائي' }, ...qualityLevels.filter(level => level.id !== 'auto')];
     const seekBy = (seconds: number) => {
       if (durationSeconds && Number.isFinite(durationSeconds) && durationSeconds > 0) {
         onSeek(Math.max(0, Math.min(100, progress + seconds / durationSeconds * 100)));
@@ -307,18 +310,38 @@ export default function PlayerControls({
         {transport}
       </div>}
       {!docked && onHide && <button type="button" className={`pointer-events-auto absolute left-2 top-2 ${action} bg-black/65`} aria-label="إخفاء عناصر التحكم" onClick={e => { e.stopPropagation(); onHide(); }}>×</button>}
-      <div className={cn("secure-player-controls pointer-events-auto bg-black/80 text-white", docked ? "px-[8px]" : "absolute inset-x-0 bottom-0 px-2")} onClick={e => e.stopPropagation()}>
+      <div className={cn("secure-player-controls pointer-events-auto bg-black/80 text-white", docked ? "px-[8px]" : "absolute inset-x-0 bottom-0 px-2", docked && youtubeHls && "px-[4px]")} onClick={e => e.stopPropagation()}>
         <div className="flex min-w-0 items-center gap-2 text-[11px] tabular-nums">
           <span className="shrink-0">{currentTimeFormatted}</span>
           <CustomSlider value={Number.isFinite(progress) ? progress : 0} onChange={onSeek} className={cn("min-w-0 flex-1", docked && "h-[44px]")} chapters={chapters} ariaLabel="تقدم الفيديو" keyboardStepPercent={durationSeconds ? 1000 / durationSeconds : undefined} />
           <span className="shrink-0">{durationFormatted}</span>
+          {youtubeHls && qualityLevels.length > 0 && onQualityChange && (
+            <label className="relative h-[44px] w-[76px] shrink-0 rounded-lg bg-white/10 text-white hover:bg-white/20 focus-within:ring-2 focus-within:ring-teal-300">
+              <span className="pointer-events-none absolute inset-x-0 top-0.5 text-center text-[11px] font-semibold text-teal-200">الجودة</span>
+              <select
+                aria-label="جودة الفيديو"
+                value={currentQuality}
+                onFocus={() => setQualityMenuOpen(true)}
+                onPointerDown={() => setQualityMenuOpen(true)}
+                onBlur={() => setQualityMenuOpen(false)}
+                onChange={event => {
+                  setQualityMenuOpen(false);
+                  onQualityChange(event.target.value);
+                }}
+                className="h-full w-full cursor-pointer appearance-none bg-transparent pt-4 pr-3 text-center text-xs font-bold text-white outline-none"
+              >
+                {qualityOptions.map(level => <option key={level.id} value={level.id} className="bg-black text-white">{level.label}</option>)}
+              </select>
+              <ChevronDown aria-hidden className="pointer-events-none absolute right-1.5 bottom-1.5 size-3.5" />
+            </label>
+          )}
         </div>
         <div className={cn("flex items-center", docked ? "flex-wrap justify-between" : "h-11 justify-end gap-1")}>
           {docked && <div className="flex h-[44px] items-center">{transport}</div>}
           <div className={cn("flex items-center", docked ? "ml-auto h-[44px]" : "gap-1")}>
           <button type="button" className={action} aria-label={isMuted ? 'تشغيل الصوت' : 'كتم الصوت'} onClick={onToggleMute}>{isMuted ? <VolumeX className="size-4" /> : <Volume2 className="size-4" />}</button>
           {provider !== 'vk' && <select aria-label="سرعة التشغيل" value={playbackSpeed} onChange={e => setSpeed(Number(e.target.value))} className={cn("bg-black text-xs text-white", docked ? "h-[44px] w-[56px]" : "h-11 w-16")}>{VIDEO_PLAYBACK_RATES.map(rate => <option key={rate} value={rate}>{rate}x</option>)}</select>}
-          {qualityLevels.length > 0 && onQualityChange && <select aria-label="جودة الفيديو" value={currentQuality} onChange={e => onQualityChange(e.target.value)} className="h-11 max-w-24 bg-black text-xs text-white">{[{ id: 'auto', label: 'تلقائي' }, ...qualityLevels.filter(level => level.id !== 'auto')].map(level => <option key={level.id} value={level.id}>{level.label}</option>)}</select>}
+          {!youtubeHls && qualityLevels.length > 0 && onQualityChange && <select aria-label="جودة الفيديو" value={currentQuality} onChange={e => onQualityChange(e.target.value)} className="h-11 max-w-24 bg-black text-xs text-white">{qualityOptions.map(level => <option key={level.id} value={level.id}>{level.label}</option>)}</select>}
           <button type="button" className={action} aria-label="ملء الشاشة" onClick={onToggleFullscreen}><Maximize className="size-4" /></button>
           </div>
         </div>

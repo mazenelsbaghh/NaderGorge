@@ -2232,7 +2232,8 @@ const SecureVideoPlayerComponent = React.forwardRef<SecureVideoPlayerRef, Secure
   }, [isPseudoFullscreen, resetFullscreenState]);
 
   const enterFullscreen = useCallback(async (element: HTMLElement) => {
-    const nativeVideo = findNativeFullscreenVideo(element);
+    // WebKit's video-only fullscreen leaves the platform quality selector behind.
+    const nativeVideo = providerRef.current === 'youtube-hls' ? null : findNativeFullscreenVideo(element);
     if (nativeVideo) {
       const cleanup = enterNativeVideoFullscreen(nativeVideo, resetFullscreenState);
       if (cleanup) {
@@ -2285,6 +2286,7 @@ const SecureVideoPlayerComponent = React.forwardRef<SecureVideoPlayerRef, Secure
   };
 
   const handleQualityChange = (quality: string) => {
+    if (providerRef.current === 'youtube-hls') handlePlayerInteraction();
     setCurrentQuality(quality);
     sendCommand('setQuality', { quality });
   };

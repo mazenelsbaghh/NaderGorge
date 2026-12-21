@@ -53,7 +53,14 @@ function fail(status,message,phase){
   post('error',{provider:'youtube-hls',code:status,phase:phase,message:message});
 }
 function authorizationMessage(status){return status===409?'تم فتح الفيديو في جلسة أخرى. تابع من الجلسة الأحدث.':'انتهى تصريح مشاهدة الفيديو. أعد فتح الدرس للمتابعة.';}
-function emitQuality(){post('qualityLevels',{levels:levels,currentQuality:quality,auto:true});}
+function availableLevels(){
+  // HLS.js can discard variants that the browser cannot decode.
+  if(!hls||!hls.levels.length)return levels;
+  return levels.filter(function(level){return hls.levels.some(function(track){return track.height===level.height;});});
+}
+function emitQuality(){
+  post('qualityLevels',{levels:availableLevels(),currentQuality:quality,auto:true});
+}
 function capturePlayback(){return {time:video.currentTime||0,paused:video.paused,rate:video.playbackRate,volume:video.volume,muted:video.muted};}
 function play(){video.play().catch(function(){if(!terminal)post('autoplayBlocked',{provider:'youtube-hls'});});}
 function restorePlayback(){
@@ -143,16 +150,17 @@ function renewSource(command){
 }
 function setQuality(selected){
   if(!version||selected===quality)return;
-  if(selected!=='auto'&&!levels.some(function(level){return level.id===selected;}))return;
+  if(selected!=='auto'&&!availableLevels().some(function(level){return level.id===selected;})){emitQuality();return;}
   quality=selected;
   if(renewalPending||now()>=nextRenewalAt()){
     pendingPlayback=pendingPlayback||capturePlayback();reloadAfterRenewal=true;requestRenewal();return;
   }
   if(hls&&hls.levels&&hls.levels.length){
     var selectedIndex=selected==='auto'?-1:hls.levels.findIndex(function(level){return String(level.height)===selected;});
-    if(selectedIndex>=0||selected==='auto'){
-      hls.currentLevel=selectedIndex;hls.nextLevel=selectedIndex;emitQuality();return;
-    }
+    // currentLevel already locks the rendition and refreshes the buffer.
+    // Setting nextLevel too starts a second, competing buffer flush.
+    hls.currentLevel=selectedIndex;
+    emitQuality();return;
   }
   loadPlaylist();
 }
@@ -207,7 +215,8 @@ if(window.Hls&&window.Hls.isSupported()){
     hls.on(window.Hls.Events.MANIFEST_PARSED,function(){
       if(quality!=='auto'){
         var selectedIndex=hls.levels.findIndex(function(level){return String(level.height)===quality;});
-        if(selectedIndex>=0){hls.currentLevel=selectedIndex;hls.nextLevel=selectedIndex;}
+        if(selectedIndex<0)quality='auto';
+        hls.currentLevel=selectedIndex;
       }
       emitQuality();
     });

@@ -35,7 +35,7 @@ async function runPlayer(options: { native?: boolean; status?: number; hlsjs?: b
     play() { this.paused = false; emit('play'); emit('playing'); return Promise.resolve(); },
   };
   const hlsInstances: Array<{
-    loadedSource: string; currentLevel: number; nextLevel: number; levels: Array<{ height: number }>;
+    loadedSource: string; currentLevel: number; levels: Array<{ height: number }>;
     emit: (event: string, data?: unknown) => void; destroyed: boolean;
   }> = [];
   class MockHls {
@@ -44,7 +44,6 @@ async function runPlayer(options: { native?: boolean; status?: number; hlsjs?: b
     static isSupported() { return true; }
     loadedSource = '';
     currentLevel = -1;
-    nextLevel = -1;
     levels = [{ height: 360 }, { height: 720 }];
     destroyed = false;
     private listeners = new Map<string, Array<(_event: string, data?: unknown) => void>>();
@@ -144,7 +143,6 @@ test('HLS.js plays on browsers without native HLS and switches quality in place'
   player.emit('timeupdate');
   player.send({ type: 'setQuality', quality: '720' });
   assert.equal(hls.currentLevel, 1);
-  assert.equal(hls.nextLevel, 1);
   assert.equal(player.video.currentTime, 90);
   assert.equal(player.messages.filter(message => message.type === 'qualityLevels').at(-1)?.data.currentQuality, '720');
   player.advance(1_500_000);
@@ -158,6 +156,25 @@ test('HLS.js plays on browsers without native HLS and switches quality in place'
   player.send({ type: 'setQuality', quality: 'auto' });
   assert.equal(hls.currentLevel, -1);
   assert.equal(player.video.currentTime, 90);
+});
+
+test('YouTube HLS only offers playable resolutions and drops a missing selection after renewal', async () => {
+  const player = await runPlayer({ native: false, hlsjs: true });
+  const hls = player.hlsInstances[0];
+  const menu = () => player.messages.filter(message => message.type === 'qualityLevels').at(-1)!.data;
+  hls.emit('manifest');
+  player.loaded();
+  player.send({ type: 'setQuality', quality: '720' });
+  assert.equal(menu().currentQuality, '720');
+  player.advance(1_500_000);
+  await player.renew('version-two');
+  hls.levels = [{ height: 360 }];
+  hls.emit('manifest');
+  assert.deepEqual(Array.from(menu().levels as { id: string }[], level => level.id), ['360']);
+  assert.equal(menu().currentQuality, 'auto');
+  assert.equal(hls.currentLevel, -1);
+  player.send({ type: 'setQuality', quality: '720' });
+  assert.equal(menu().currentQuality, 'auto');
 });
 
 test('quality changes preserve position, playback settings, and commands received during loading', async () => {
