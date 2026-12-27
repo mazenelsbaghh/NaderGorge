@@ -3,10 +3,7 @@
 /**
  * Term Detail Page — /student/packages/[packageId]/terms/[termId]
  *
- * Layout mirrors the Package Profile Page exactly:
- *   Back button → Full-width cinematic hero (package image + term title)
- *   → Info strip → "اختر القسم" heading → Section cards grid
- *   Clicking a section card expands inline lesson rows
+ * Show the term and its purchase state before the cover and sections.
  */
 
 import { useCallback, useEffect, useState } from "react";
@@ -102,6 +99,7 @@ export default function TermDetailPageClient() {
 
   const hasDirectPackageAccess = pkg?.hasDirectPackageAccess ?? false;
   const hasAccess = hasStudentTermAccess(pkg, term);
+  const price = term?.price ?? 0;
 
   /* ── Loading skeleton ── */
   if (loading) {
@@ -121,7 +119,7 @@ export default function TermDetailPageClient() {
 
   return (
     <motion.div
-      className="space-y-8 pb-10"
+      className="space-y-5 pb-10 sm:space-y-8"
       variants={stagger}
       initial="hidden"
       animate="visible"
@@ -137,6 +135,39 @@ export default function TermDetailPageClient() {
           <span>العودة إلى {pkg?.name ?? "الباقة"}</span>
         </Link>
       </motion.div>
+
+      {term && !error && (
+        <div className="flex flex-col gap-4 rounded-3xl border border-[var(--admin-border)] bg-[var(--admin-card)] p-4 text-right shadow-sm sm:p-6 lg:flex-row lg:items-center lg:justify-between">
+          <h1 className="text-xl font-black leading-snug text-[var(--admin-text)] sm:text-2xl lg:text-3xl">
+            {term.title}
+          </h1>
+          {hasAccess ? (
+            <p className="flex shrink-0 items-center gap-2 text-sm font-black text-emerald-700 dark:text-emerald-400">
+              <CheckCircle2 className="h-5 w-5" />
+              {hasDirectPackageAccess ? 'هذه الباقة مفعّلة في حسابك بالفعل.' : 'هذا الترم مفعّل في حسابك بالفعل.'}
+            </p>
+          ) : pkg?.isActive === false ? (
+            <p role="status" className="text-sm font-bold text-[var(--admin-muted)]">غير متاحة للشراء حالياً.</p>
+          ) : (
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 sm:gap-6">
+              <div>
+                <span className="text-xs font-bold text-[var(--admin-muted)]">سعر الترم</span>
+                <p className="text-xl font-black text-[var(--admin-primary)] sm:text-2xl">
+                  {price > 0 ? `${price} ج.م` : 'مجاني'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsPurchaseModalOpen(true)}
+                className="inline-flex min-h-12 grow items-center justify-center gap-2 rounded-2xl bg-[var(--admin-primary)] px-5 py-3 text-sm font-black text-[var(--admin-primary-contrast)] shadow hover:brightness-110 active:scale-[0.98] sm:grow-0"
+              >
+                <Sparkles className="h-4 w-4" />
+                {price > 0 ? 'شراء الترم' : 'تفعيل الترم مجاناً'}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* ── Hero Image Banner ── */}
       <div
@@ -160,30 +191,9 @@ export default function TermDetailPageClient() {
         <div className="absolute inset-0 bg-gradient-to-t from-black/20 to-transparent" />
       </div>
 
-      {/* ── Term Title & Info Header Area ── */}
-      <div className="space-y-4 text-right animate-[fadeIn_0.3s_ease-out]">
-        <div className="flex flex-wrap items-center gap-2">
-          {pkg?.name && (
-            <span className="rounded-full bg-[var(--admin-primary-15)] px-3 py-1 text-xs font-black text-[var(--admin-primary)]">
-              {pkg.name}
-            </span>
-          )}
-          <span className="rounded-full bg-slate-500/10 text-slate-600 dark:text-slate-400 px-3 py-1 text-xs font-black">
-            {sections.length} قسم
-          </span>
-          <span className={`rounded-full px-3 py-1 text-xs font-black ${
-            hasAccess ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" : "bg-amber-500/10 text-amber-600 dark:text-amber-400"
-          }`}>
-            {hasAccess ? "مفعّل" : "تحتاج تفعيل"}
-          </span>
-        </div>
-
-        <h1
-          className="text-3xl font-black text-[var(--admin-text)] sm:text-4xl lg:text-5xl leading-tight"
-        >
-          {term?.title ?? "الترم"}
-        </h1>
-      </div>
+      {!error && !term && (
+        <p role="status" className="text-center font-bold text-[var(--admin-muted)]">هذا الترم غير متاح لحسابك حالياً.</p>
+      )}
 
       {/* ── Error state ── */}
       {error && (
@@ -211,9 +221,9 @@ export default function TermDetailPageClient() {
         {/* Right Column: Main Content (Sections) */}
         <div className="lg:col-span-2 space-y-8">
           {/* ── Sections heading ── */}
-          {!error && (
+          {!error && term && sections.length > 0 && (
             <div>
-              <h2 className="text-xl font-black text-[var(--admin-text)] sm:text-2xl">اختر القسم</h2>
+              <h2 className="text-xl font-black text-[var(--admin-text)] sm:text-2xl">اختر القسم ({sections.length})</h2>
               <p className="mt-1 text-sm text-[var(--admin-muted)]">
                 كل قسم يحتوي على حصص. اختر القسم لتتصفح الحصص وتبدأ المشاهدة.
               </p>
@@ -221,7 +231,7 @@ export default function TermDetailPageClient() {
           )}
 
           {/* ── Sections grid ── */}
-          {!error && (
+          {!error && term && (
             <div>
               {sections.length === 0 ? (
                 <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--admin-border)] py-16 text-center">
@@ -360,44 +370,7 @@ export default function TermDetailPageClient() {
           )}
         </div>
 
-        {/* Left Column: Sidebar (Actions + Teacher Info) */}
-        <div className="space-y-6">
-          {/* Purchase / Enrollment Action Card */}
-          <div className="rounded-3xl border border-[var(--admin-border)] bg-[var(--admin-card)] p-6 shadow-sm space-y-4 text-right">
-            <div>
-              <span className="text-xs font-bold text-[var(--admin-muted)]">
-                {term != null ? 'سعر الترم' : 'سعر الباقة'}
-              </span>
-              {(() => {
-                const price = term != null ? (term.price ?? 0) : (pkg?.price ?? 0);
-                return price > 0 ? (
-                  <p className="text-3xl font-black text-[var(--admin-primary)] mt-1">{price} ج.م</p>
-                ) : (
-                  <p className="text-3xl font-black text-emerald-600 dark:text-emerald-400 mt-1">مجاني</p>
-                );
-              })()}
-            </div>
-
-            {hasAccess ? (
-              <div className="rounded-2xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 p-4 text-center font-black text-sm">
-                <CheckCircle2 className="inline h-4 w-4 mr-1" /> {hasDirectPackageAccess ? 'هذه الباقة مفعّلة في حسابك بالفعل.' : 'هذا الترم مفعّل في حسابك بالفعل.'} يمكنك البدء في دراسة الأقسام مباشرة.
-              </div>
-            ) : pkg?.isActive === false ? (
-              <p role="status" className="rounded-2xl bg-[var(--admin-card-strong)] p-4 text-sm font-bold text-[var(--admin-muted)]">غير متاحة للشراء حالياً.</p>
-            ) : (
-              <div className="flex flex-col gap-3">
-                <button
-                  type="button"
-                  onClick={() => setIsPurchaseModalOpen(true)}
-                  className="w-full inline-flex min-h-[50px] items-center justify-center gap-2 rounded-2xl bg-[var(--admin-primary)] px-5 py-3 text-sm font-black text-[var(--admin-primary-contrast)] shadow transition-[color,background-color,border-color,opacity,transform,box-shadow] hover:brightness-110 active:scale-[0.98]"
-                >
-                  <Sparkles className="h-4 w-4" />
-                  {term != null ? ((term.price ?? 0) > 0 ? 'شراء الترم' : 'تفعيل الترم مجاناً') : 'شراء الباقة'}
-                </button>
-              </div>
-            )}
-          </div>
-
+        <div>
           {/* Teacher Card */}
           {pkg?.teacherName && (
             <div className="rounded-3xl border border-[var(--admin-border)] bg-[var(--admin-card)] p-6 shadow-sm flex flex-col gap-4 text-right">
@@ -437,32 +410,17 @@ export default function TermDetailPageClient() {
         </div>
       </div>
 
-      {/* Purchase modal */}
-      <PurchaseContentModal
-        isOpen={isPurchaseModalOpen}
-        onClose={() => setIsPurchaseModalOpen(false)}
-        onPurchaseSuccess={() => void load()}
-        contentType={
-          term != null
-            ? ("Term" as CodeType)
-            : ("Package" as CodeType)
-        }
-        contentId={
-          term != null
-            ? termId
-            : packageId
-        }
-        contentName={
-          term != null
-            ? (term.title || "الترم")
-            : (pkg?.name || "الباقة الكاملة")
-        }
-        price={
-          term != null
-            ? (term.price ?? 0)
-            : (pkg?.price ?? 0)
-        }
-      />
+      {term && !error && !hasAccess && pkg?.isActive !== false && (
+        <PurchaseContentModal
+          isOpen={isPurchaseModalOpen}
+          onClose={() => setIsPurchaseModalOpen(false)}
+          onPurchaseSuccess={() => void load()}
+          contentType={"Term" as CodeType}
+          contentId={term.id}
+          contentName={term.title}
+          price={price}
+        />
+      )}
     </motion.div>
   );
 }

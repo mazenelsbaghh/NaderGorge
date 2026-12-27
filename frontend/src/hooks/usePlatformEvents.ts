@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState, useCallback } from 'react';
+import { createElement, useEffect, useRef, useState, useCallback } from 'react';
+import Link from 'next/link';
+import { studentTermLink } from '@/lib/student-term-link';
 import * as signalR from '@microsoft/signalr';
 import { getBackendHubUrl } from '@/lib/backend-url';
 import { useAuthStore } from '@/stores/auth-store';
@@ -750,7 +752,18 @@ export const usePlatformEvents = (handlers?: PlatformEventHandlers) => {
             const payload = JSON.parse(payloadJson) as NotificationPayload;
             listeners.NotificationCreated.forEach(handler => handler(payload));
             invalidateMany(['student:shell', 'notifications']);
-            toast.success(payload.message, { icon: '🔔' });
+            const termLink = studentTermLink(payload.actionUrl);
+            if (termLink && window.location.pathname.startsWith('/student/')) {
+              toast.success((notice) => createElement(Link, {
+                href: termLink,
+                prefetch: false,
+                onClick: () => toast.dismiss(notice.id),
+                className: 'block text-right',
+              }, payload.title, createElement('strong', { className: 'block underline' }, 'فتح الكورس')),
+              { icon: '🔔', duration: 8000 });
+            } else {
+              toast.success(payload.message, { icon: '🔔' });
+            }
           } catch (e) {
             console.error('Error handling NotificationCreated event:', e);
           }

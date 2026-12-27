@@ -8,6 +8,7 @@ import { AsyncRegionState } from "@/components/ui/AsyncRegionState";
 import { StudentLessonLinks, studentLessonPath } from "@/components/content/StudentLessonLinks";
 import { studentService, StudentNotificationDto } from "@/services/student-service";
 import { registerCacheStore } from "@/lib/cache-invalidation";
+import { studentTermLink } from "@/lib/student-term-link";
 
 const notificationActionClass = "inline-flex min-h-11 items-center rounded-xl bg-[var(--admin-primary)] px-4 py-2 text-sm font-bold text-[var(--admin-primary-contrast)]";
 
@@ -141,7 +142,7 @@ export default function StudentNotificationsPageClient() {
             notifications.map((notif) => (
               <div
                 key={notif.id}
-                className={`p-5 rounded-2xl border transition flex flex-col md:flex-row md:items-center justify-between gap-4 ${
+                className={`relative isolate p-5 rounded-2xl border transition flex flex-col md:flex-row md:items-center justify-between gap-4 ${
                   notif.isRead
                     ? "bg-[var(--admin-card)] border-[var(--admin-border)]/60 opacity-75"
                     : "bg-[var(--admin-primary-15)]/30 border-[var(--admin-primary)]/20 shadow-sm"
@@ -165,6 +166,16 @@ export default function StudentNotificationsPageClient() {
                   {notif.actionUrl && studentLessonPath.test(notif.actionUrl) && (
                     <Link href={notif.actionUrl} className={notificationActionClass}>فتح الدرس</Link>
                   )}
+                  {notif.actionUrl && studentTermLink(notif.actionUrl) && (
+                    <Link
+                      href={notif.actionUrl}
+                      prefetch={false}
+                      onClick={() => { if (!notif.isRead) void handleMarkAsRead(notif.id); }}
+                      className={`${notificationActionClass} after:absolute after:inset-0 after:rounded-2xl focus-visible:after:ring-2 focus-visible:after:ring-[var(--admin-primary)]`}
+                    >
+                      فتح الكورس
+                    </Link>
+                  )}
                   <span className="text-xs text-[var(--admin-muted)] flex items-center gap-1 mt-1">
                     <Clock className="h-3.5 w-3.5" />
                     {new Date(notif.createdAt).toLocaleDateString("ar-EG-u-nu-latn", { timeZone: 'Africa/Cairo',
@@ -181,7 +192,7 @@ export default function StudentNotificationsPageClient() {
                   <button
                     onClick={() => handleMarkAsRead(notif.id)}
                     disabled={actioningId === notif.id}
-                    className="flex min-h-11 items-center gap-2 self-stretch rounded-xl bg-[var(--admin-primary)] px-4 py-2 text-sm font-bold text-[var(--admin-primary-contrast)] transition-colors hover:bg-[var(--admin-primary-strong)] focus-visible:ring-2 focus-visible:ring-[var(--admin-primary)] focus-visible:ring-offset-2 disabled:cursor-wait disabled:opacity-50 md:self-center"
+                    className="relative z-10 flex min-h-11 items-center gap-2 self-stretch rounded-xl bg-[var(--admin-primary)] px-4 py-2 text-sm font-bold text-[var(--admin-primary-contrast)] transition-colors hover:bg-[var(--admin-primary-strong)] focus-visible:ring-2 focus-visible:ring-[var(--admin-primary)] focus-visible:ring-offset-2 disabled:cursor-wait disabled:opacity-50 md:self-center"
                   >
                     <Check className="h-3.5 w-3.5" />
                     تحديد كمقروء
