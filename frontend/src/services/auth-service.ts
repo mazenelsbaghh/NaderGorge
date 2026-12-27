@@ -89,8 +89,8 @@ export const authService = {
   completeProfile: (data: CompleteProfileData) => apiClient.post('/auth/complete-profile', data),
   activateCode: (code: string) => apiClient.post('/codes/activate', { code }),
   validateCode: (code: string) => apiClient.get(`/codes/validate/${code}`),
-  verifyResetFields: (data: VerifyResetFieldsData) => apiClient.post('/auth/verify-reset-fields', data),
-  resetPassword: (data: ResetPasswordData) => apiClient.post('/auth/reset-password', data),
+  verifyResetFields: (data: VerifyResetFieldsData) => apiClient.post('/auth/verify-reset-fields', data, { suppressErrorToast: true }),
+  resetPassword: (data: ResetPasswordData) => apiClient.post('/auth/reset-password', data, { suppressErrorToast: true }),
 };
 
 export function getDeviceFingerprint(): string {

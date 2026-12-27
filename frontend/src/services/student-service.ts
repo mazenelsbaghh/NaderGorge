@@ -429,6 +429,11 @@ export const studentService = {
     return res.data?.data || [];
   },
 
+  teacherOwns: async (teacherId: string, contentId: string): Promise<boolean> => {
+    const res = await apiClient.get(`/student/teachers/${teacherId}/owns/${contentId}`);
+    return res.data.data === true;
+  },
+
   markNotificationAsRead: async (id: string): Promise<void> => {
     const res = await apiClient.post(`/student/notifications/${id}/read`);
     invalidateMany(['notifications', 'student:shell']);

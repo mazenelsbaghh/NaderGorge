@@ -46,10 +46,10 @@
     },
     "hostnames": {
       "type": "object",
-      "minProperties": 9,
-      "maxProperties": 9,
+      "minProperties": 10,
+      "maxProperties": 10,
       "additionalProperties": {
-        "enum": ["landing", "student", "admin", "teacher", "staff", "api", "websocket", "assets", "emthntak"]
+        "enum": ["landing", "student", "admin", "teacher", "staff", "api", "websocket", "assets", "emthntak", "nader"]
       }
     }
   },

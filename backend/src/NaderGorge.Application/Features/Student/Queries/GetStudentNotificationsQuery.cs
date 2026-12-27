@@ -13,7 +13,7 @@ using System.Threading.Tasks;
 
 namespace NaderGorge.Application.Features.Student.Queries;
 
-public record GetStudentNotificationsQuery(Guid UserId) : IRequest<ApiResponse<List<StudentNotificationDto>>>;
+public record GetStudentNotificationsQuery(Guid UserId, Guid? TeacherId = null) : IRequest<ApiResponse<List<StudentNotificationDto>>>;
 
 public record StudentNotificationDto(
     Guid Id,
@@ -55,6 +55,8 @@ public class GetStudentNotificationsQueryHandler : IRequestHandler<GetStudentNot
         }
 
         var links = await LessonYouTubeLinks.ResolveAsync(_db, rows.SelectMany(n => new[] { n.Title, n.Body, n.ActionUrl }), ct);
+        if (request.TeacherId is { } teacherId)
+            rows = await TeacherContent.KeepNotificationsAsync(_db, teacherId, rows, links, ct);
         var notifications = rows.Select(n =>
         {
             var lessonId = n.AcademicScopeOwnerType == StudentFacingScopeOwnerType.Lesson ? n.AcademicScopeOwnerId : null;

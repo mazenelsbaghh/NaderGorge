@@ -5,30 +5,17 @@
  *
  * Uses auth.css utility classes (.auth-input, .auth-label, .auth-btn-primary …)
  * and inline --admin-* CSS vars (injected by parent page via useAuthTheme).
- *
- * API: POST /auth/login → { accessToken, user } plus an HttpOnly refresh cookie.
- * On success: redirects Admin/Teacher to /admin, Students to /student.
+ * Sign-in state and submission live in ./use-login.
  */
 
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 
-import { useAuthStore } from '@/stores/auth-store';
-import { authService, getDeviceFingerprint } from '@/services/auth-service';
-import { getRoleDestination, getSurfaceOrigins, getSurfaceName } from '@/packages/surface-runtime/config';
-import { resolveReturnNavigation } from '@/lib/safe-return-url';
-import { getApiErrorSummary } from '@/lib/api-errors';
+import { useLogin } from './use-login';
 
 export function LoginForm() {
-  const { setAuth } = useAuthStore();
-  const router = useRouter();
-
-  const [formData, setFormData] = useState({ phoneNumber: '', password: '' });
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
+  const { formData, setFormData, loading, error, rememberMe, setRememberMe, handleSubmit } = useLogin();
   const [showPassword, setShowPassword] = useState(false);
-  const [rememberMe, setRememberMe] = useState(true);
   const errorRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -49,75 +36,6 @@ export function LoginForm() {
 
     return () => window.cancelAnimationFrame(frame);
   }, [error]);
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError('');
-    setLoading(true);
-
-    try {
-      const { data } = await authService.login({
-        phoneNumber: formData.phoneNumber,
-        password: formData.password,
-        deviceFingerprint: getDeviceFingerprint(),
-        deviceName: navigator.userAgent.slice(0, 100),
-      });
-
-      const { accessToken, user } = data.data;
-
-      // Role-based check
-      const isStaff = user.roles.length > 0 && !user.roles.includes('Student');
-
-      // On landing surface: block staff — they must use the admin portal
-      const surface = getSurfaceName();
-      if (isStaff && surface === 'landing') {
-        setError('هذا الحساب مخصص للإدارة فقط. يرجى تسجيل الدخول من بوابة الإدارة.');
-        return;
-      }
-
-      setAuth(
-        {
-          id: user.id,
-          fullName: user.fullName,
-          phone: user.phone,
-          roles: user.roles,
-          profileComplete: user.profileComplete,
-          permissions: user.permissions || [],
-          allowedDomains: user.allowedDomains || [],
-          allowedNavbarItems: user.allowedNavbarItems || [],
-        },
-        accessToken,
-        rememberMe
-      );
-
-      const roles = user.roles || [];
-      const allowedDomains = user.allowedDomains || [];
-      const origins = getSurfaceOrigins();
-      const redirectDestination = getRoleDestination(roles, allowedDomains, origins);
-
-      let targetUrl = '';
-      if (typeof window !== 'undefined') {
-        const params = new URLSearchParams(window.location.search);
-        targetUrl = params.get('returnUrl') || '';
-      }
-
-      const navigation = resolveReturnNavigation({
-        returnUrl: targetUrl,
-        defaultDestination: redirectDestination,
-        surface: getSurfaceName(),
-        currentOrigin: window.location.origin,
-      });
-      if (navigation.sameOrigin) {
-        router.replace(navigation.href);
-      } else {
-        window.location.replace(navigation.href);
-      }
-    } catch (error: unknown) {
-      setError(getApiErrorSummary(error));
-    } finally {
-      setLoading(false);
-    }
-  };
 
   return (
     <form

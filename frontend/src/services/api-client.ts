@@ -10,6 +10,7 @@ import { getAccessToken, setAccessToken } from '@/lib/auth-memory';
 import { getApiErrorSummary } from '@/lib/api-errors';
 
 import { getSurfaceName } from '@/packages/surface-runtime/config';
+import { keepTeacherContent, scopeToTeacher } from '@/packages/surface-runtime/teacher-site';
 import { useAuthStore } from '@/stores/auth-store';
 
 declare module 'axios' {
@@ -101,6 +102,7 @@ apiClient.interceptors.request.use(
   async (config) => {
     config.headers = config.headers || {};
     config.headers['X-App-Surface'] = getSurfaceName();
+    scopeToTeacher(config);
 
     let token = getAccessToken() ?? getStoredAccessToken();
     const requestUrl = config.url || '';
@@ -122,7 +124,7 @@ apiClient.interceptors.request.use(
 
 // Response interceptor: handle 401 and auto-refresh
 apiClient.interceptors.response.use(
-  (response) => response,
+  (response) => keepTeacherContent(response),
   async (error) => {
     // Requests aborted by navigation, polling replacement, or an AbortController are
     // expected control flow. They must never surface as a user-facing failure toast.

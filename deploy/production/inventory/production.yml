@@ -39,6 +39,7 @@
     "api.massar-academy.net": "api",
     "ws.massar-academy.net": "websocket",
     "assets.massar-academy.net": "assets",
-    "emthntak.massar-academy.net": "emthntak"
+    "emthntak.massar-academy.net": "emthntak",
+    "nader.massar-academy.net": "nader"
   }
 }

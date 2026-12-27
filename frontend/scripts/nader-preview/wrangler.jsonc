@@ -1,0 +1,17 @@
+{
+  "name": "massar-nader-george-preview",
+  "compatibility_date": "2026-03-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [
+    {
+      "pattern": "nader.massar-academy.net",
+      "custom_domain": true,
+      "zone_name": "massar-academy.net",
+    },
+  ],
+  "assets": {
+    "directory": "../../../previews/nader-george/site",
+    "not_found_handling": "404-page",
+  },
+}

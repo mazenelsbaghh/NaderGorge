@@ -1,13 +1,14 @@
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using NaderGorge.Application.Common;
+using NaderGorge.Application.Services;
 using NaderGorge.Domain.Interfaces;
 using NaderGorge.Domain.Entities.Notifications;
 using NaderGorge.Domain.Enums;
 
 namespace NaderGorge.Application.Features.Student.Queries;
 
-public record GetShellBootstrapQuery(Guid UserId) : IRequest<ApiResponse<ShellBootstrapDto>>;
+public record GetShellBootstrapQuery(Guid UserId, Guid? TeacherId = null) : IRequest<ApiResponse<ShellBootstrapDto>>;
 
 public record ShellBootstrapDto(
     int UnreadNotificationsCount,
@@ -41,9 +42,12 @@ public class GetShellBootstrapQueryHandler : IRequestHandler<GetShellBootstrapQu
         var userId = request.UserId;
 
         // 1. Unread notification count
-        var unreadCount = await _db.NotificationEvents
+        var unread = _db.NotificationEvents
             .AsNoTracking()
-            .CountAsync(n => n.UserId == userId && n.ChannelType == NotificationChannelType.InApp && n.ReadAt == null, ct);
+            .Where(n => n.UserId == userId && n.ChannelType == NotificationChannelType.InApp && n.ReadAt == null);
+        var unreadCount = request.TeacherId is { } teacherId
+            ? await CountUnreadAsync(unread, teacherId, ct)
+            : await unread.CountAsync(ct);
 
         // 2. Balance
         var balance = await _db.StudentBalances
@@ -55,6 +59,7 @@ public class GetShellBootstrapQueryHandler : IRequestHandler<GetShellBootstrapQu
             .AsNoTracking()
             .Where(allocation =>
                 allocation.StudentId == userId &&
+                (request.TeacherId == null || allocation.TeacherId == null || allocation.TeacherId == request.TeacherId) &&
                 allocation.AvailableAmount > 0 &&
                 (allocation.Status == PromotionalBalanceStatus.Active ||
                  allocation.Status == PromotionalBalanceStatus.PartiallyUsed) &&
@@ -97,5 +102,12 @@ public class GetShellBootstrapQueryHandler : IRequestHandler<GetShellBootstrapQu
         );
 
         return ApiResponse<ShellBootstrapDto>.Ok(dto);
+    }
+
+    private async Task<int> CountUnreadAsync(IQueryable<NotificationEvent> unread, Guid teacherId, CancellationToken ct)
+    {
+        var rows = await unread.ToListAsync(ct);
+        var links = await LessonYouTubeLinks.ResolveAsync(_db, rows.SelectMany(n => new[] { n.Title, n.Body, n.ActionUrl }), ct);
+        return (await TeacherContent.KeepNotificationsAsync(_db, teacherId, rows, links, ct)).Count;
     }
 }

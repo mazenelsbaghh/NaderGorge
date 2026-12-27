@@ -13,7 +13,7 @@ import { videoSessionService, type ExtraWatchRequestStatus, type WatchProgressRe
 import { AlertCircle, Play, Info, Map, Maximize2, Minimize2, Settings } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { SpinnerLoader } from '@/components/ui/loading-indicator';
-import PlayerControls from './PlayerControls';
+import PlayerControls, { type PlayerControlsProps } from './PlayerControls';
 import { PlayerChapterPanel } from './PlayerChapterPanel';
 import { applyDomShields } from '@/utils/dom-shield';
 import { useRouter, useParams } from 'next/navigation';
@@ -111,6 +111,8 @@ interface SecureVideoPlayerProps {
   onSessionError?: (error: string) => void;
   lessonPrice?: number;
   lessonId?: string;
+  /** Draws the controls in place of the shared ones, below the video outside fullscreen. */
+  controls?: React.ComponentType<PlayerControlsProps>;
 }
 
 /**
@@ -206,7 +208,8 @@ const SecureVideoPlayerComponent = React.forwardRef<SecureVideoPlayerRef, Secure
   className = '',
   onSessionError,
   lessonPrice,
-  lessonId
+  lessonId,
+  controls
 }, ref) => {
   const isLocalQualityPreview = process.env.NODE_ENV === 'development' && localYouTubeQualityPreview;
   const isLocalVcdnPreview = process.env.NODE_ENV === 'development' && localVcdnHlsPreview;
@@ -2316,7 +2319,8 @@ const SecureVideoPlayerComponent = React.forwardRef<SecureVideoPlayerRef, Secure
   }, [chapterKey, status, activeChapterDesktop?.mindmapImageUrl, enableChapterAids, isLocalHlsPreview]);
 
   const usesNativePlayerChrome = usesNativeProviderControls(provider);
-  const dockedPlayerControls = !fullscreenActive && (youtubeQualityEnabled || provider === 'youtube-hls');
+  const dockedPlayerControls = !fullscreenActive && (youtubeQualityEnabled || provider === 'youtube-hls' || (Boolean(controls) && !usesNativePlayerChrome));
+  const Controls = controls ?? PlayerControls;
   const qualityControlsVisible = !fullscreenActive || showControls || nativeQualityMenuOpen;
 
   // ── Render States ──
@@ -2586,7 +2590,7 @@ const SecureVideoPlayerComponent = React.forwardRef<SecureVideoPlayerRef, Secure
   }
 
   const playerControls = (
-    <PlayerControls
+    <Controls
             compact
             docked={dockedPlayerControls}
             isPlaying={isPlaying}

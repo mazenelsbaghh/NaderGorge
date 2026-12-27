@@ -21,9 +21,9 @@ public class BalanceController : ControllerBase
     private Guid GetUserId() => User.RequireUserId();
 
     [HttpGet]
-    public async Task<IActionResult> GetBalance()
+    public async Task<IActionResult> GetBalance([FromQuery] Guid? teacherId = null)
     {
-        var result = await _mediator.Send(new GetStudentBalanceQuery(GetUserId()));
+        var result = await _mediator.Send(new GetStudentBalanceQuery(GetUserId(), teacherId));
         return result.Success ? Ok(result) : BadRequest(result);
     }
 

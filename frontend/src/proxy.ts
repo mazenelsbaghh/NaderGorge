@@ -2,9 +2,12 @@ import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 
 import {
+  createRedirectUrl,
   getRouteBoundaryDecision,
+  getSurfaceOrigins,
 } from '@/packages/surface-runtime/config';
 import type { SurfaceName } from '@/packages/surface-runtime/config';
+import { getTeacherSite, getTeacherSiteRoute } from '@/packages/surface-runtime/teacher-site';
 
 function withSurfaceHeader(response: NextResponse, surface: string) {
   response.headers.set('x-massar-surface', surface);
@@ -30,7 +33,7 @@ function detectSurfaceFromRequest(request: NextRequest): SurfaceName {
   }
 
   if (hostname.startsWith('admin.') || hostname.startsWith('super.')) return 'admin';
-  if (hostname.startsWith('app.') || hostname.startsWith('student.')) return 'student';
+  if (hostname.startsWith('app.') || hostname.startsWith('student.') || getTeacherSite(hostname)) return 'student';
   if (hostname.startsWith('teacher.')) return 'teacher';
   if (hostname.startsWith('staff.') || hostname.startsWith('assistant.')) return 'assistant';
 
@@ -41,6 +44,16 @@ export function proxy(request: NextRequest) {
   const url = request.nextUrl.clone();
   const hostname = request.headers.get('host') || '';
   const surface = detectSurfaceFromRequest(request);
+
+  const siteRoute = getTeacherSiteRoute(hostname, url.pathname);
+  if (siteRoute.action === 'redirect') {
+    const destination = createRedirectUrl(getSurfaceOrigins(hostname).student, siteRoute.pathname, url.search);
+    return withSurfaceHeader(NextResponse.redirect(destination), surface);
+  }
+  if (siteRoute.action === 'rewrite' || siteRoute.action === 'not-found') {
+    url.pathname = siteRoute.action === 'rewrite' ? siteRoute.pathname : '/not-found';
+    return withSurfaceHeader(NextResponse.rewrite(url), surface);
+  }
 
   const surfaceDecision = getRouteBoundaryDecision({
     surface,

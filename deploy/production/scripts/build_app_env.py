@@ -146,12 +146,12 @@ def render(source: dict[str, str], secrets: Path) -> list[str]:
         "CORS_ALLOWED_ORIGINS": (
             "https://massar-academy.net,https://app.massar-academy.net,"
             "https://admin.massar-academy.net,https://teacher.massar-academy.net,"
-            "https://staff.massar-academy.net"
+            "https://staff.massar-academy.net,https://nader.massar-academy.net"
         ),
         "Cors__AllowedOrigins": (
             "https://massar-academy.net,https://app.massar-academy.net,"
             "https://admin.massar-academy.net,https://teacher.massar-academy.net,"
-            "https://staff.massar-academy.net"
+            "https://staff.massar-academy.net,https://nader.massar-academy.net"
         ),
         "CookieSettings__Domain": ".massar-academy.net",
         "ForwardedHeaders__KnownProxies": "172.29.0.10",

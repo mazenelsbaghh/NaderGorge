@@ -150,7 +150,10 @@ export default function StudentRechargePageClient() {
   }, [fetchRequests]);
 
   useEffect(() => {
-    void studentService.getPublicTeachers().then(setTeachers).catch(() => setTeachers([]));
+    void studentService.getPublicTeachers().then((list) => {
+      setTeachers(list);
+      if (list.length === 1) setTeacherId((current) => current || list[0].id);
+    }).catch(() => setTeachers([]));
   }, []);
 
   useEffect(() => {

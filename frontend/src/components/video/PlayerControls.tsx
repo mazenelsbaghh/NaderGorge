@@ -7,7 +7,7 @@ import { VIDEO_PLAYBACK_RATES } from "@/lib/video-player-provider";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 
-const CustomSlider = ({
+export const CustomSlider = ({
   value,
   onChange,
   className,
@@ -200,11 +200,13 @@ const CustomSlider = ({
           return (
             <div
               key={ch.id || i}
+              data-part="track"
               className="h-full bg-white/20 relative overflow-hidden backdrop-blur-sm transition-[color,background-color,border-color,opacity,transform,box-shadow] duration-300"
               style={{ width: `${widthPercent}%` }}
             >
               {/* Filled progress bar */}
               <div
+                data-part="fill"
                 className="absolute top-0 left-0 h-full bg-[#0E8F8F] transition-none origin-left shadow-[0_0_10px_rgba(14,143,143,0.45)]"
                 style={{ width: `${fillPercent}%` }}
               />
@@ -215,6 +217,7 @@ const CustomSlider = ({
 
       {/* Scrubber Knob (The White Ball) */}
       <div
+        data-part="knob"
         className={cn(
           "absolute top-1/2 w-3.5 h-3.5 bg-white rounded-full shadow-[0_0_15px_rgba(255,255,255,1)] transition-transform duration-100 pointer-events-none z-10",
           isDragging ? "scale-125" : "scale-100"
@@ -225,7 +228,7 @@ const CustomSlider = ({
   );
 };
 
-interface PlayerControlsProps {
+export interface PlayerControlsProps {
   isPlaying: boolean;
   onTogglePlay: () => void;
   progress: number;

@@ -1,0 +1,416 @@
+/*
+ * The navigation is a quiet slab in the page's own colours. The only ornament
+ * is the cartouche around the page you are on.
+ */
+.case,
+.bar,
+.sheet {
+  --slab: #f8eee4;
+  background: var(--slab);
+  color: var(--text);
+}
+:global(html.dark) :is(.case, .bar, .sheet) {
+  --slab: #1a1210;
+}
+.case {
+  position: fixed;
+  z-index: 30;
+  inset-block: 0;
+  inset-inline-start: 0;
+  width: var(--side);
+  display: none;
+  flex-direction: column;
+  padding: 18px 18px 14px;
+  border-inline-end: 1px solid var(--hair);
+  transition: width 0.25s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.top {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 14px 20px 0;
+}
+.top > a {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--garnet);
+}
+.top > a svg {
+  width: 48px;
+}
+.top > a span {
+  font:
+    700 26px/1.3 var(--ruqaa),
+    serif;
+  color: var(--text);
+  text-align: center;
+}
+.top > a small {
+  display: block;
+  margin-top: 5px;
+  color: var(--faded);
+  font:
+    8px/1.2 Georgia,
+    serif;
+  letter-spacing: 1.4px;
+}
+.top button,
+.sheetTop button {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--faded);
+}
+.top button {
+  margin-inline-end: -14px;
+}
+.top button:hover,
+.sheetTop button:hover {
+  color: var(--garnet);
+}
+.case nav {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden auto;
+  scrollbar-width: none;
+}
+
+.list li[data-group] {
+  margin-top: clamp(8px, 2.4dvh, 24px);
+}
+.list a {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  height: clamp(46px, 6.6dvh, 56px);
+  margin-inline-end: 8px;
+  padding-inline: 14px 16px;
+  border-radius: 99px;
+  color: var(--faded);
+  font-size: 18px;
+  font-weight: 700;
+  transition: color 0.15s;
+}
+.list a:hover {
+  color: var(--garnet);
+}
+.list [aria-current] {
+  color: #fff3e2 !important;
+}
+.list a:focus-visible,
+.bar > :focus-visible {
+  outline-offset: -3px;
+}
+.sign {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+}
+.sign img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  scale: 1.12;
+  filter: drop-shadow(0 3px 3px #0007);
+  animation: unveil 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+}
+@keyframes unveil {
+  from {
+    scale: 0.7;
+    opacity: 0;
+  }
+}
+.list .label {
+  flex: 1;
+  white-space: nowrap;
+}
+/* A ring, and the bar that ties it at the end where the name finishes. */
+.cartouche {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border: 2px solid #d9a441;
+  border-radius: 99px;
+  background: #82151f;
+}
+.cartouche:after {
+  content: '';
+  position: absolute;
+  inset-block: 5px;
+  inset-inline-end: -8px;
+  width: 4px;
+  border-radius: 2px;
+  background: #d9a441;
+}
+.list b {
+  min-width: 25px;
+  padding-inline: 6px;
+  border-radius: 13px;
+  background: var(--red);
+  color: #fff8f2;
+  font-size: 14px;
+  line-height: 25px;
+  text-align: center;
+}
+.list [aria-current] b {
+  background: #ffdf9c;
+  color: #2c0705;
+}
+.leave {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  min-height: 48px;
+  padding-inline: 22px;
+  color: var(--faded);
+  font-weight: 700;
+}
+.leave:hover {
+  color: var(--garnet);
+}
+.case[data-collapsed] {
+  padding-inline: 14px;
+}
+.case[data-collapsed] :is(.label, .leave span, .top > a span) {
+  display: none;
+}
+.case[data-collapsed] .top {
+  flex-direction: column;
+  padding: 0 0 12px;
+}
+.case[data-collapsed] .top button {
+  margin: 0;
+}
+.case[data-collapsed] :is(.list a, .leave) {
+  justify-content: center;
+  padding-inline: 0;
+}
+.case[data-collapsed] .list b {
+  position: absolute;
+  inset: 0 0 auto auto;
+}
+
+/* Phone */
+.bar {
+  position: fixed;
+  z-index: 40;
+  inset: auto 10px max(10px, env(safe-area-inset-bottom));
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  height: 70px;
+  max-width: 460px;
+  margin-inline: auto;
+  border: 1px solid var(--hair);
+  border-radius: 24px;
+  box-shadow: 0 8px 22px -8px #2a0d0466;
+}
+.bar > * {
+  position: relative;
+  isolation: isolate;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  color: var(--faded);
+}
+.bar .sign {
+  width: 52px;
+  height: 34px;
+}
+.bar .sign img {
+  position: absolute;
+  bottom: 2px;
+  width: 42px;
+  height: 42px;
+}
+.bar .cartouche {
+  inset: 7px auto auto 50%;
+  width: 60px;
+  height: 34px;
+  margin-inline-start: 0;
+  translate: -50%;
+}
+.bar .cartouche:after {
+  inset-block: 3px;
+  inset-inline-end: -7px;
+  width: 3px;
+}
+.bar .label {
+  max-width: 100%;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 18px;
+  white-space: nowrap;
+}
+.bar > [aria-current] {
+  color: var(--garnet);
+}
+.dot {
+  position: absolute;
+  inset: 9px calc(50% - 20px) auto auto;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--red);
+}
+.sheet {
+  inset: auto 0 0;
+  max-height: 88dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 18px 18px max(18px, env(safe-area-inset-bottom));
+  border-radius: 24px 24px 0 0;
+  animation: rise 0.32s cubic-bezier(0.16, 1, 0.3, 1);
+}
+@keyframes rise {
+  from {
+    transform: translateY(100%);
+  }
+}
+.sheetTop {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.sheetTop > :first-child {
+  background: #5a1417;
+  color: #ffe9c9;
+}
+.sheetTop strong {
+  flex: 1;
+  font:
+    700 27px/1.6 var(--ruqaa),
+    serif;
+}
+.sheet .list {
+  margin-block: 14px 18px;
+}
+.sheet .list a {
+  height: 54px;
+}
+.sheet .list li[data-group] {
+  margin-top: 0;
+}
+.sheetEnd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 14px;
+}
+.sheetEnd .leave {
+  padding-inline: 8px;
+}
+
+/* Entry ticket */
+.ticket {
+  --cut: 128px;
+  display: flex;
+  min-height: 48px;
+  width: fit-content;
+  background: #efdcb0;
+  color: #331a08;
+  mask:
+    radial-gradient(7px at var(--cut) 0, #0000 96%, #000),
+    radial-gradient(7px at var(--cut) 100%, #0000 96%, #000);
+  mask-composite: intersect;
+}
+.ticket > * {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 20px;
+  color: inherit;
+}
+.ticket > a {
+  width: var(--cut);
+  flex: none;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0;
+  padding-inline: 8px;
+}
+.ticket > button + a {
+  border-inline-start: 2px dashed #6b3f1a80;
+}
+.ticket > :hover strong {
+  color: #a81320;
+}
+.ticket > :focus-visible {
+  outline: 2px solid #a81320;
+  outline-offset: -5px;
+}
+.ticket :is(small, strong) {
+  white-space: nowrap;
+}
+.ticket small {
+  font-size: 13px;
+  line-height: 1.4;
+}
+.ticket strong {
+  font-size: 17px;
+  line-height: 1.4;
+}
+.sheet .ticket {
+  width: 100%;
+}
+.sheet .ticket > button {
+  flex: 1;
+  padding-inline: 8px;
+  justify-content: center;
+}
+
+/* Views left on a video */
+.views {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 18px;
+  color: var(--faded);
+}
+.views strong {
+  color: var(--text);
+}
+.views > span[aria-hidden] {
+  display: flex;
+  gap: 6px;
+}
+.views i {
+  width: 11px;
+  height: 11px;
+  transform: rotate(45deg);
+  border: 1px solid var(--gold);
+}
+.views i[data-used] {
+  background: var(--gilt);
+}
+
+@media (min-width: 1024px) {
+  .case {
+    display: flex;
+  }
+  .bar {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .case {
+    transition: none;
+  }
+  .sign img,
+  .sheet {
+    animation: none;
+  }
+}

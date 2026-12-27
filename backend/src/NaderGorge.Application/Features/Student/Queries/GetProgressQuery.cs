@@ -8,7 +8,7 @@ using NaderGorge.Domain.Interfaces;
 
 namespace NaderGorge.Application.Features.Student.Queries;
 
-public record GetProgressQuery(Guid UserId) : IRequest<ApiResponse<ProgressDto>>;
+public record GetProgressQuery(Guid UserId, Guid? TeacherId = null) : IRequest<ApiResponse<ProgressDto>>;
 
 public record ProgressDto(
     List<PackageProgressDto> Packages,
@@ -53,7 +53,7 @@ public class GetProgressQueryHandler : IRequestHandler<GetProgressQuery, ApiResp
 
         var packages = await _db.Packages
             .AsNoTracking()
-            .Where(p => packageIds.Contains(p.Id))
+            .Where(p => packageIds.Contains(p.Id) && (request.TeacherId == null || p.TeacherId == request.TeacherId))
             .Select(p => new {
                 p.Id,
                 p.Name,

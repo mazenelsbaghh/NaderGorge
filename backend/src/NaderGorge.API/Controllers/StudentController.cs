@@ -28,52 +28,52 @@ public class StudentController : ControllerBase
     private Guid GetUserId() => User.RequireUserId();
 
     [HttpGet("dashboard")]
-    public async Task<IActionResult> GetDashboard()
+    public async Task<IActionResult> GetDashboard([FromQuery] Guid? teacherId = null)
     {
-        var result = await _mediator.Send(new GetDashboardQuery(GetUserId()));
+        var result = await _mediator.Send(new GetDashboardQuery(GetUserId(), teacherId));
         return result.Success ? Ok(result) : BadRequest(result);
     }
 
     [HttpGet("shell-bootstrap")]
-    public async Task<IActionResult> GetShellBootstrap()
+    public async Task<IActionResult> GetShellBootstrap([FromQuery] Guid? teacherId = null)
     {
-        var result = await _mediator.Send(new GetShellBootstrapQuery(GetUserId()));
+        var result = await _mediator.Send(new GetShellBootstrapQuery(GetUserId(), teacherId));
         return result.Success ? Ok(result) : BadRequest(result);
     }
 
     [HttpGet("progress")]
-    public async Task<IActionResult> GetProgress()
+    public async Task<IActionResult> GetProgress([FromQuery] Guid? teacherId = null)
     {
-        var result = await _mediator.Send(new GetProgressQuery(GetUserId()));
+        var result = await _mediator.Send(new GetProgressQuery(GetUserId(), teacherId));
         return result.Success ? Ok(result) : BadRequest(result);
     }
 
     [HttpGet("lessons")]
-    public async Task<IActionResult> GetMyLessons()
+    public async Task<IActionResult> GetMyLessons([FromQuery] Guid? teacherId = null)
     {
-        var result = await _mediator.Send(new GetMyLessonsQuery(GetUserId()));
+        var result = await _mediator.Send(new GetMyLessonsQuery(GetUserId(), teacherId));
         return result.Success ? Ok(result) : BadRequest(result);
     }
 
     [HttpGet("dashboard/quick-access")]
-    public async Task<IActionResult> GetQuickAccess()
+    public async Task<IActionResult> GetQuickAccess([FromQuery] Guid? teacherId = null)
     {
-        var result = await _mediator.Send(new GetQuickAccessQuery(GetUserId()));
+        var result = await _mediator.Send(new GetQuickAccessQuery(GetUserId(), teacherId));
         return result.Success ? Ok(result) : BadRequest(result);
     }
 
     [HttpGet("grades")]
     public async Task<IActionResult> GetGrades([FromQuery] string kind = "all", [FromQuery] int page = 1,
-        CancellationToken ct = default)
+        [FromQuery] Guid? teacherId = null, CancellationToken ct = default)
     {
-        var result = await _mediator.Send(new GetStudentGradesQuery(GetUserId(), kind, page), ct);
+        var result = await _mediator.Send(new GetStudentGradesQuery(GetUserId(), kind, page, teacherId), ct);
         return result.Success ? Ok(result) : BadRequest(result);
     }
 
     [HttpGet("mistakes")]
-    public async Task<IActionResult> GetMistakes()
+    public async Task<IActionResult> GetMistakes([FromQuery] Guid? teacherId = null)
     {
-        var result = await _mediator.Send(new GetMistakesQuery(GetUserId()));
+        var result = await _mediator.Send(new GetMistakesQuery(GetUserId(), TeacherId: teacherId));
         return result.Success ? Ok(result) : BadRequest(result);
     }
 
@@ -128,11 +128,15 @@ public class StudentController : ControllerBase
     }
 
     [HttpGet("notifications")]
-    public async Task<IActionResult> GetNotifications()
+    public async Task<IActionResult> GetNotifications([FromQuery] Guid? teacherId = null)
     {
-        var result = await _mediator.Send(new GetStudentNotificationsQuery(GetUserId()));
+        var result = await _mediator.Send(new GetStudentNotificationsQuery(GetUserId(), teacherId));
         return result.Success ? Ok(result) : BadRequest(result);
     }
+
+    [HttpGet("teachers/{teacherId:guid}/owns/{contentId:guid}")]
+    public async Task<IActionResult> GetTeacherOwnsContent(Guid teacherId, Guid contentId, CancellationToken ct) =>
+        Ok(await _mediator.Send(new GetTeacherOwnsContentQuery(teacherId, contentId), ct));
 
     [HttpPost("notifications/{id}/read")]
     public async Task<IActionResult> MarkNotificationAsRead(Guid id)

@@ -215,7 +215,7 @@ public class PublicTeachersController : ControllerBase
                     .Where(p => teacher.IsContentVisibleToStudents
                         && (p.IsActive || p.ShowWhenUnavailable)
                         && p.ArchiveMode == ContentArchiveMode.None)
-                    .Select(p => new { p.Id, p.Name, p.Price, p.ImageUrl, p.IsActive }),
+                    .Select(p => new { p.Id, p.Name, p.Price, p.ImageUrl, p.IsActive, p.CreatedAt }),
                 sharedPackages,
                 lessons
             }

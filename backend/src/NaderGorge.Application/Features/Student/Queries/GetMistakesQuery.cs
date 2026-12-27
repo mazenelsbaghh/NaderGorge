@@ -8,7 +8,7 @@ using NaderGorge.Domain.Entities.Homework;
 
 namespace NaderGorge.Application.Features.Student.Queries;
 
-public record GetMistakesQuery(Guid UserId, int Skip = 0, int Take = 10) : IRequest<ApiResponse<StudentMistakesDto>>;
+public record GetMistakesQuery(Guid UserId, int Skip = 0, int Take = 10, Guid? TeacherId = null) : IRequest<ApiResponse<StudentMistakesDto>>;
 
 public record StudentMistakesDto(
     int TotalExamMistakes,
@@ -85,7 +85,8 @@ public class GetMistakesQueryHandler : IRequestHandler<GetMistakesQuery, ApiResp
         var mistakeExamIds = await _db.StudentAnswers
             .AsNoTracking()
             .Where(sa => sa.Attempt.UserId == request.UserId && !sa.IsCorrect && !sa.IsExcludedFromScore
-                && sa.Attempt.Exam.ShowAnswersToStudents)
+                && sa.Attempt.Exam.ShowAnswersToStudents
+                && (request.TeacherId == null || sa.Attempt.Exam.CreatedByTeacherId == request.TeacherId))
             .Select(sa => sa.Attempt.ExamId)
             .Distinct()
             .ToListAsync(ct);
@@ -262,7 +263,9 @@ public class GetMistakesQueryHandler : IRequestHandler<GetMistakesQuery, ApiResp
         // 3. Fetch homework weaknesses with pagination using projections
         var homeworkSubmissions = await _db.HomeworkSubmissions
             .AsNoTracking()
-            .Where(s => s.StudentId == request.UserId)
+            .Where(s => s.StudentId == request.UserId
+                && (request.TeacherId == null || _db.Lessons.Any(lesson => lesson.Id == s.Homework.LessonId
+                    && lesson.ContentSection.Term.Package.TeacherId == request.TeacherId)))
             .Select(s => new {
                 s.HomeworkId,
                 HomeworkTitle = s.Homework.Title,

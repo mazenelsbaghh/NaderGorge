@@ -1,0 +1,252 @@
+/* The Nile as it is painted in the tombs: flat faience blue with zigzag ripples. */
+.river {
+  --nile: #4fa39b;
+  --ripple: #1d5f63;
+  --bank: #b98f55;
+  --bed: #eddcc6;
+  --stone-face: #fffbf7;
+  display: grid;
+  grid-auto-rows: 1fr;
+}
+:global(html.dark) .river {
+  --nile: #1e7672;
+  --ripple: #8ccfc2;
+  --bank: #7a5a35;
+  --bed: #241a16;
+  --stone-face: #100d0c;
+}
+.stop {
+  position: relative;
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr);
+  min-height: 112px;
+}
+.course {
+  position: relative;
+  grid-area: 1 / 1;
+}
+.course > svg:not(.papyrus) {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: calc(100% + 0.6px);
+}
+.course > svg:not(.papyrus) > path {
+  fill: none;
+  stroke-width: 62;
+  stroke-linecap: round;
+}
+.course > svg:not(.papyrus) > .bank {
+  stroke: var(--bank);
+  stroke-width: 70;
+}
+.bed {
+  stroke: var(--bed);
+}
+.nile {
+  stroke: var(--nile);
+}
+.ripple {
+  fill: none;
+  stroke: var(--ripple);
+  stroke-width: 1.5;
+  opacity: 0.6;
+}
+/* The flood comes down once, bend after bend, and stops where the student did. */
+.water {
+  animation: flood var(--pace) linear var(--at) backwards;
+}
+@keyframes flood {
+  from {
+    clip-path: inset(0 0 100%);
+  }
+  to {
+    clip-path: inset(0);
+  }
+}
+.landing {
+  position: absolute;
+  z-index: 1;
+  top: 50%;
+  left: 74%;
+  translate: -50% -50%;
+}
+.stop[data-side='left'] .landing {
+  left: 26%;
+}
+.stone {
+  display: grid;
+  place-items: center;
+  width: 50px;
+  height: 50px;
+  border: 2px solid var(--bank);
+  border-radius: 50%;
+  background: var(--stone-face);
+  color: var(--faded);
+  font-size: 23px;
+}
+.stone svg {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.stone > span {
+  max-width: 36px;
+}
+.stop[data-state='done'] .stone {
+  border-color: #7d5314;
+  background: #dda63f;
+  color: #331a02;
+}
+.stop[data-state='started'] .stone {
+  border-color: var(--nile);
+  color: var(--text);
+}
+.stop[data-state='closed'] .stone {
+  border-style: dashed;
+}
+.boat {
+  display: block;
+  width: 84px;
+  animation: moor 0.6s cubic-bezier(0.16, 1, 0.3, 1)
+    calc(var(--at) + var(--pace)) backwards;
+}
+@keyframes moor {
+  from {
+    opacity: 0;
+    transform: translateY(-34px);
+  }
+}
+/* Only where the other bank is empty: phones have words on that side. */
+.papyrus {
+  display: none;
+  position: absolute;
+  bottom: 14%;
+  left: -12%;
+  width: 74px;
+}
+.stem {
+  fill: none;
+  stroke: #5f7f45;
+  stroke-width: 3;
+}
+.umbel {
+  fill: #7f9f55;
+  stroke: #4a6636;
+  stroke-width: 1.5;
+}
+.sail {
+  fill: #fff4df;
+  stroke: #5a2d16;
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+.mast {
+  fill: none;
+  stroke: #5a2d16;
+  stroke-width: 3.5;
+}
+.hull {
+  fill: var(--red);
+  stroke: #ffe2b0;
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+.text {
+  grid-area: 1 / 2;
+  align-self: center;
+  display: grid;
+  justify-items: start;
+  padding: 12px 20px 12px 0;
+}
+.text strong {
+  font-size: 19px;
+  line-height: 1.5;
+  text-wrap: balance;
+}
+.text h3 {
+  font:
+    700 31px/1.5 var(--ruqaa),
+    serif;
+}
+.text > a {
+  padding-block: 8px;
+  color: var(--garnet);
+  font-weight: 700;
+}
+.text:hover strong {
+  color: var(--garnet);
+}
+.text > span {
+  color: var(--faded);
+  font-size: 16px;
+}
+.stop[data-state='new'] strong,
+.stop[data-state='closed'] strong {
+  font-weight: 500;
+}
+.stop[data-state='next'] strong {
+  font-size: 24px;
+  font-weight: 800;
+}
+.text b {
+  margin-top: 10px;
+  padding: 9px 26px;
+  border: 1px solid #e6b862;
+  border-radius: 12px;
+  corner-shape: scoop;
+  background: var(--red);
+  color: #fff8f2;
+}
+.text:hover b {
+  background: #d32c37;
+}
+/* With room on both banks, lessons sit on the bank the river bends to. */
+@media (min-width: 760px) {
+  .stop {
+    grid-template-columns: minmax(0, 1fr) 200px minmax(0, 1fr);
+    min-height: 128px;
+  }
+  .course {
+    grid-area: 1 / 2;
+  }
+  .stone {
+    width: 62px;
+    height: 62px;
+    font-size: 28px;
+  }
+  .stone > span {
+    max-width: 44px;
+  }
+  .papyrus {
+    display: block;
+  }
+  .stop[data-side='left'] .papyrus {
+    left: auto;
+    right: -12%;
+  }
+  .boat {
+    width: 122px;
+  }
+  .stop[data-side='right'] .text {
+    grid-area: 1 / 1;
+    justify-items: end;
+    padding: 12px 0 12px 26px;
+    text-align: left;
+  }
+  .stop[data-side='left'] .text {
+    grid-area: 1 / 3;
+    padding: 12px 26px 12px 0;
+  }
+  .text strong {
+    font-size: 21px;
+  }
+  .stop[data-state='next'] strong {
+    font-size: 29px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .water,
+  .boat {
+    animation: none;
+  }
+}

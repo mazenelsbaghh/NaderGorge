@@ -122,7 +122,7 @@ def test_financial_constraint_allows_an_intentional_platform_loss() -> None:
 def test_frontend_options_probes_do_not_create_405_noise() -> None:
     nginx = (ROOT / "deploy/production/config/nginx/massar-node.conf.template").read_text()
 
-    assert nginx.count("if ($request_method = OPTIONS) { return 204; }") == 5
+    assert nginx.count("if ($request_method = OPTIONS) { return 204; }") == 6
 
 
 def test_hls_proxy_streams_segments_without_disk_buffering() -> None:

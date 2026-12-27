@@ -7,7 +7,7 @@ using NaderGorge.Domain.Interfaces;
 
 namespace NaderGorge.Application.Features.Student.Queries;
 
-public record GetStudentGradesQuery(Guid UserId, string Kind = "all", int Page = 1)
+public record GetStudentGradesQuery(Guid UserId, string Kind = "all", int Page = 1, Guid? TeacherId = null)
     : IRequest<ApiResponse<StudentGradesDto>>;
 public record StudentGradeDto(Guid Id, string Kind, string Title, string? LessonTitle,
     string Status, decimal? Score, decimal? TotalScore, DateTime AttemptedAt);
@@ -24,7 +24,8 @@ public sealed class GetStudentGradesQueryHandler(IAppDbContext db)
             return ApiResponse<StudentGradesDto>.Fail("اختيار نوع النتائج أو رقم الصفحة غير صحيح.");
         // Historical grades belong to their owner even after an assessment is archived.
         // This projection grants no access to assessment questions or other students.
-        var records = ExamRecords(request.UserId).Concat(HomeworkRecords(request.UserId));
+        var records = ExamRecords(request.UserId, request.TeacherId)
+            .Concat(HomeworkRecords(request.UserId, request.TeacherId));
         if (request.Kind != "all") records = records.Where(row => row.Kind == request.Kind);
         var count = await records.CountAsync(ct);
         var page = await records.OrderByDescending(row => row.AttemptedAt).ThenBy(row => row.Kind)
@@ -32,8 +33,9 @@ public sealed class GetStudentGradesQueryHandler(IAppDbContext db)
         return ApiResponse<StudentGradesDto>.Ok(new(page.Select(ToGrade).ToList(), count, request.Page, PageSize));
     }
 
-    private IQueryable<GradeRecord> ExamRecords(Guid userId) => db.StudentExamAttempts.AsNoTracking()
-        .Where(attempt => attempt.UserId == userId && attempt.Evaluation != null && attempt.Evaluation != "")
+    private IQueryable<GradeRecord> ExamRecords(Guid userId, Guid? teacherId) => db.StudentExamAttempts.AsNoTracking()
+        .Where(attempt => attempt.UserId == userId && attempt.Evaluation != null && attempt.Evaluation != ""
+            && (teacherId == null || attempt.Exam.CreatedByTeacherId == teacherId))
         .Select(attempt => new GradeRecord
         {
             Id = attempt.Id, AssessmentId = attempt.ExamId, Kind = "exam", Title = attempt.Exam.Title,
@@ -48,8 +50,10 @@ public sealed class GetStudentGradesQueryHandler(IAppDbContext db)
                     .OrderBy(lesson => lesson.Id).Select(lesson => lesson.Title).FirstOrDefault()
         });
 
-    private IQueryable<GradeRecord> HomeworkRecords(Guid userId) => db.HomeworkSubmissions.AsNoTracking()
-        .Where(submission => submission.StudentId == userId && submission.Status != SubmissionStatus.InProgress)
+    private IQueryable<GradeRecord> HomeworkRecords(Guid userId, Guid? teacherId) => db.HomeworkSubmissions.AsNoTracking()
+        .Where(submission => submission.StudentId == userId && submission.Status != SubmissionStatus.InProgress
+            && (teacherId == null || db.Lessons.Any(lesson => lesson.Id == submission.Homework.LessonId
+                && lesson.ContentSection.Term.Package.TeacherId == teacherId)))
         .Select(submission => new GradeRecord
         {
             Id = submission.Id, AssessmentId = submission.HomeworkId, Kind = "homework", Title = submission.Homework.Title,

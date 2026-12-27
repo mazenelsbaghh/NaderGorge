@@ -1,0 +1,14 @@
+{
+  "name": "nader-george-preview",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "prepare-preview": "node --experimental-strip-types prepare.mjs",
+    "standalone": "node standalone.mjs"
+  },
+  "devDependencies": {
+    "@fontsource/tajawal": "5.2.6",
+    "esbuild": "0.28.2",
+    "sharp": "0.34.5"
+  }
+}

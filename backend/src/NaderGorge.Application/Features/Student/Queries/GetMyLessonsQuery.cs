@@ -7,7 +7,7 @@ using NaderGorge.Domain.Interfaces;
 
 namespace NaderGorge.Application.Features.Student.Queries;
 
-public record GetMyLessonsQuery(Guid UserId) : IRequest<ApiResponse<List<MyLessonDto>>>;
+public record GetMyLessonsQuery(Guid UserId, Guid? TeacherId = null) : IRequest<ApiResponse<List<MyLessonDto>>>;
 
 public record MyLessonDto(
     Guid Id,
@@ -91,6 +91,7 @@ public sealed class GetMyLessonsQueryHandler : IRequestHandler<GetMyLessonsQuery
         var lessons = await _db.Lessons
             .AsNoTracking()
             .Where(lesson => lesson.ContentSection.Term.Package.Teacher.IsContentVisibleToStudents &&
+                (request.TeacherId == null || lesson.ContentSection.Term.Package.TeacherId == request.TeacherId) &&
                 (lessonIds.Contains(lesson.Id) ||
                  sectionIds.Contains(lesson.ContentSectionId) ||
                  termIds.Contains(lesson.ContentSection.TermId) ||

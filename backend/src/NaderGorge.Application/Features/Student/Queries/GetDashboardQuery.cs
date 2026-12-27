@@ -7,7 +7,8 @@ using NaderGorge.Domain.Interfaces;
 
 namespace NaderGorge.Application.Features.Student.Queries;
 
-public record GetDashboardQuery(Guid UserId) : IRequest<ApiResponse<DashboardDto>>;
+/// <summary>TeacherId limits every figure to one teacher's packages, for single-teacher student sites.</summary>
+public record GetDashboardQuery(Guid UserId, Guid? TeacherId = null) : IRequest<ApiResponse<DashboardDto>>;
 
 public record DashboardDto(
     string StudentName,
@@ -88,7 +89,7 @@ public class GetDashboardQueryHandler : IRequestHandler<GetDashboardQuery, ApiRe
         // Get packages with flat lesson list projected
         var packages = await _db.Packages
             .AsNoTracking()
-            .Where(p => packageIds.Contains(p.Id))
+            .Where(p => packageIds.Contains(p.Id) && (request.TeacherId == null || p.TeacherId == request.TeacherId))
             .Select(p => new {
                 p.Id,
                 p.Name,

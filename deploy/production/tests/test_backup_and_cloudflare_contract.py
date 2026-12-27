@@ -16,6 +16,7 @@ HOSTS = [
     "ws.massar-academy.net",
     "assets.massar-academy.net",
     "emthntak.massar-academy.net",
+    "nader.massar-academy.net",
 ]
 MANAGER_SPEC = importlib.util.spec_from_file_location(
     "manage_cloudflare",

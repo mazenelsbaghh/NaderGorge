@@ -1,0 +1,155 @@
+/*
+ * Dresses the Massar components that still run inside the museum: solving exams and
+ * homework, recharging, buying, comments and dialogs. Their logic stays Massar's own.
+ * They are recognised by their utility classes, which the museum's own markup never
+ * uses, so nothing here reaches it. Rules start at the root because dialogs open
+ * outside the page.
+ */
+/* A marker in the layout. */
+.skin {
+  display: none;
+}
+
+/* Panels */
+:global(html):has(.skin)
+  :global(
+    :is(div, section, article, form, label, dl, li):is(
+        [class*='rounded-']
+      )[class*='border']
+  ):not(:global([class*='rounded-full'])):not(
+    :global([class*='secure-video'])
+  ) {
+  border-radius: 13px;
+  corner-shape: scoop;
+  box-shadow: none;
+}
+:global(html):has(.skin) :global([class*='blur-3xl']),
+:global(html):has(.skin) :global([class*='blur-2xl']) {
+  display: none;
+}
+
+/* Titles */
+:global(html):has(.skin) :global(main h1[class*='text-']) {
+  font:
+    700 clamp(31px, 4vw, 46px) / 1.5 var(--ruqaa),
+    serif;
+  letter-spacing: 0;
+}
+:global(html):has(.skin) :global(main h2[class*='text-']) {
+  font:
+    700 clamp(26px, 3vw, 33px) / 1.5 var(--ruqaa),
+    serif;
+  letter-spacing: 0;
+}
+
+/* Plates */
+:global(html):has(.skin)
+  :global(:is(a, button)[class*='rounded-']:not([class*='rounded-full'])),
+:global(html):has(.skin)
+  :global(:is(a, button)[class~='rounded-full'][class*='px-']) {
+  border-radius: 12px;
+  corner-shape: scoop;
+}
+:global(html):has(.skin)
+  :global(
+    :is(a, button):is(
+      [class~='border-[var(--admin-border)]'],
+      [class~='border-border']
+    )
+  ) {
+  border-color: var(--gold);
+}
+:global(html):has(.skin)
+  :global(
+    :is(a, button):is(
+      [class~='bg-[var(--admin-primary)]'],
+      [class~='bg-primary'],
+      [class~='bg-foreground'],
+      [class~='bg-[var(--admin-primary-strong)]']
+    )
+  ) {
+  border: 1px solid #e6b862;
+  background: linear-gradient(#cf2b37, #a5172a);
+  box-shadow: inset 0 1px #ffb9a359;
+  color: #fff8f2;
+}
+:global(html):has(.skin)
+  :global(
+    :is(a, button):is(
+        [class~='bg-[var(--admin-primary)]'],
+        [class~='bg-primary'],
+        [class~='bg-foreground'],
+        [class~='bg-[var(--admin-primary-strong)]']
+      ):not(:disabled):hover
+  ) {
+  background: linear-gradient(#e03744, #b31c30);
+}
+
+/* Fields */
+:global(html):has(.skin)
+  :global(
+    :is(
+      input:not(
+        [type='checkbox'],
+        [type='radio'],
+        [type='range'],
+        [type='file']
+      ),
+      select,
+      textarea
+    )[class~='border']
+  ) {
+  border: 1px solid var(--hair);
+  border-bottom: 3px solid var(--gold);
+  border-radius: 0;
+  background-color: var(--surface);
+  box-shadow: inset 0 9px 12px -9px #2a0d0459;
+  color: var(--text);
+}
+
+/* Answers wait on ledges; the chosen one stands in the light. */
+:global(html):has(.skin) :global(label:has(> input[type='radio'].sr-only)) {
+  background: linear-gradient(var(--surface), var(--surface));
+}
+:global(html):has(.skin)
+  :global(label:has(> input[type='radio'].sr-only:checked)) {
+  border-color: var(--gold);
+  background:
+    radial-gradient(60% 90% at 50% 100%, var(--glow), transparent),
+    var(--surface);
+}
+
+/* Dialogs hang in a gilded frame over a darkened hall. */
+:global(html):has(.skin) :global([role='presentation'][class*='inset-0']) {
+  background: #0b0504b8;
+}
+:global(html):has(.skin) :global([role='dialog'][class*='rounded-']),
+:global(html):has(.skin)
+  :global([role='dialog'] > [class*='rounded-'][class*='border']:only-child) {
+  border: 4px solid;
+  border-image: var(--frame) 1;
+  border-radius: 0;
+  corner-shape: round;
+  box-shadow: 0 30px 80px #000a;
+}
+
+/* The confirmation dialog draws no border of its own. */
+:global(html):has(.skin)
+  :global([class~='max-w-[440px]'][class*='bg-[var(--admin-bg)]']) {
+  border: 4px solid;
+  border-image: var(--frame) 1;
+  border-radius: 0;
+}
+
+/* Massar's greens are too pale to read on stone. */
+:global(html:not(.dark)):has(.skin) :global([class~='text-emerald-600']) {
+  color: #04603f;
+}
+:global(html.dark):has(.skin) :global(:is([class~='text-emerald-600'], [class~='text-emerald-500']):not([class*='dark:text-'])) {
+  color: #7fd6a2;
+}
+:global(html):has(.skin) :global(button[class*='text-blue-']) {
+  border-color: var(--gold);
+  background: none;
+  color: var(--text);
+}

@@ -1,0 +1,340 @@
+/* The lesson hangs in a gilded frame with a picture light, and its controls are a brass-edged plate. */
+.plate {
+  --cream: #f8e9d6;
+  --brass: #e6b862;
+  color: var(--cream);
+}
+.plate:not([data-docked]) {
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-modal);
+  pointer-events: none;
+}
+.plate:not([data-docked]) > * {
+  pointer-events: auto;
+}
+.bar {
+  position: relative;
+  padding: 0 14px 10px;
+  background: linear-gradient(#571718, #22090a 62%, #180607);
+}
+.bar:before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 3px;
+  background: linear-gradient(
+    90deg,
+    #7c4c17,
+    #e6b862 22%,
+    #8d5b1e 50%,
+    #e6b862 78%,
+    #7c4c17
+  );
+}
+.plate:not([data-docked]) .bar {
+  position: absolute;
+  inset: auto 0 0;
+  padding: 24px 24px max(14px, env(safe-area-inset-bottom));
+  background: linear-gradient(transparent, #180607d9 45%, #180607);
+}
+.plate:not([data-docked]) .bar:before {
+  display: none;
+}
+
+/* A thread of gold with a ruby bead */
+.bar [data-part='track'] {
+  background: #f8e9d633;
+}
+.bar [data-part='fill'] {
+  background: linear-gradient(90deg, #b57a1c, #f4cf7d);
+  box-shadow: none;
+}
+.bar [data-part='knob'] {
+  width: 19px;
+  height: 19px;
+  border: 3px solid #f4cf7d;
+  background: radial-gradient(circle at 35% 30%, #ff7a70, #b3121f 60%);
+  box-shadow: 0 2px 7px #0009;
+}
+.bar [role='slider']:focus-visible {
+  box-shadow: none;
+  outline: 2px solid var(--brass);
+  outline-offset: -3px;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.row button,
+.pick {
+  flex: none;
+  display: grid;
+  place-items: center;
+  min-width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  transition:
+    color 0.2s,
+    background 0.2s;
+}
+.row svg {
+  width: 22px;
+  height: 22px;
+}
+.row button:not(:disabled):hover,
+.pick:hover {
+  color: #ffd98a;
+}
+.row button:disabled {
+  opacity: 0.4;
+}
+.plate button:focus-visible,
+.pick:focus-within {
+  outline: 2px solid var(--brass);
+  outline-offset: 2px;
+}
+.row .play {
+  width: 52px;
+  height: 52px;
+  margin-inline-end: 8px;
+  border: 2px solid var(--brass);
+  background: linear-gradient(#cf2b37, #a5172a);
+  box-shadow: inset 0 1px #ffb9a359;
+}
+.row .play:hover {
+  color: #fff;
+  background: linear-gradient(#e03744, #b31c30);
+}
+.play svg:not(:global(.lucide-pause)),
+.start svg {
+  translate: 2px 0;
+}
+.row .skip svg,
+.row .skip b {
+  grid-area: 1 / 1;
+}
+.row .skip svg {
+  width: 32px;
+  height: 32px;
+  stroke-width: 1.5;
+}
+.skip b {
+  font-size: 11px;
+  line-height: 1;
+  translate: 0 1px;
+}
+.sound {
+  display: flex;
+  align-items: center;
+}
+.sound [role='slider'] {
+  width: 0;
+  opacity: 0;
+  transition:
+    width 0.25s,
+    opacity 0.2s,
+    margin 0.25s;
+}
+.sound [data-part='knob'] {
+  width: 14px;
+  height: 14px;
+  border-width: 2px;
+}
+.sound:is(:hover, :focus-within) [role='slider'] {
+  width: 84px;
+  margin-inline: 4px 12px;
+  opacity: 1;
+}
+.time {
+  margin-inline-start: 8px;
+  color: #d3b8a5;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.time b {
+  color: var(--cream);
+}
+.chapter {
+  min-width: 0;
+  overflow: hidden;
+  margin-inline-start: 14px;
+  color: #ffd98a;
+  font-size: 15px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gap {
+  flex: 1;
+}
+.pick {
+  position: relative;
+  display: flex;
+  gap: 7px;
+  padding-inline: 12px;
+  border-radius: 10px;
+}
+.pick select {
+  height: 100%;
+  appearance: none;
+  background: none;
+  outline: none;
+  color: inherit;
+  font-weight: 700;
+  font-size: 15px;
+  cursor: pointer;
+}
+.pick option {
+  background: #22090a;
+  color: #f8e9d6;
+}
+
+/* The ruby sun starts the lesson. */
+.start {
+  position: absolute;
+  /* Above the shared player's tap zones, inside its own stacking context. */
+  z-index: var(--z-modal);
+  left: 50%;
+  top: 50%;
+  display: grid;
+  place-items: center;
+  width: clamp(68px, 8vw, 96px);
+  aspect-ratio: 1;
+  translate: -50% -50%;
+  border: 4px solid #e6b862;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 28%, #e8505a, #b3121f 55%, #7c0d1b);
+  box-shadow:
+    0 0 0 7px #180607a6,
+    0 0 0 8px #e6b86273,
+    0 10px 40px #000b;
+  transition: scale 0.25s;
+}
+.plate[data-docked] .start {
+  /* The plate's own height is not part of the picture. */
+  top: calc((100% - 109px) / 2);
+}
+.start:hover {
+  scale: 1.06;
+}
+.start svg {
+  width: 38%;
+  height: 38%;
+}
+.hide {
+  position: absolute;
+  left: 18px;
+  top: 18px;
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  background: #180607b3;
+}
+
+/* Frame */
+.frame {
+  position: relative;
+  align-self: start;
+  padding: 13px;
+  background:
+    linear-gradient(#5b3611, #5b3611) content-box,
+    linear-gradient(
+      135deg,
+      #8a5519,
+      #f1cb79 18%,
+      #a96d22 36%,
+      #f6d993 52%,
+      #9a611c 70%,
+      #edc36c 86%,
+      #7c4a15
+    );
+  box-shadow:
+    inset 0 0 0 1px #fff0c480,
+    inset 0 0 0 4px #7a481480,
+    inset 0 0 0 5px #ffe7ab99,
+    0 24px 50px -14px #000c,
+    0 0 130px -10px #e2954a80;
+}
+.frame > div {
+  position: relative;
+  overflow: hidden;
+  background: #0c0605;
+  color: #fffaf5;
+  box-shadow: 0 0 0 2px #3d2008;
+}
+/* The picture light above it */
+.frame:before {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  top: -11px;
+  left: 50%;
+  width: clamp(120px, 24%, 240px);
+  height: 11px;
+  translate: -50%;
+  border-radius: 8px 8px 3px 3px;
+  background: linear-gradient(#fbe2a4, #a3691f 55%, #5f3a10);
+  box-shadow: 0 9px 26px 5px #ffd98a8c;
+}
+.frame :global(.secure-video-root),
+.frame :global(.secure-video-fullscreen-surface),
+.frame div:has(> :global(.secure-video-root)) {
+  border: 0;
+  border-radius: 0;
+}
+/* Nothing starts over an open chapter sheet. */
+.frame:has(:global(aside[aria-label='فصول الفيديو والخريطة الذهنية'])) .start {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .frame {
+    padding: 8px;
+    margin-inline: -8px;
+  }
+  .bar {
+    padding-inline: 8px;
+  }
+  .row {
+    gap: 0;
+  }
+  .row button {
+    min-width: 40px;
+  }
+  /* Phones have volume keys; the button returns only to undo silence. */
+  .sound:not([data-silent]) {
+    display: none;
+  }
+  .row .play {
+    width: 48px;
+    height: 48px;
+    margin-inline-end: 4px;
+  }
+  .time {
+    min-width: 0;
+    overflow: hidden;
+    margin-inline-start: 4px;
+    font-size: 14px;
+  }
+  .chapter,
+  .sound [role='slider'],
+  .pick svg {
+    display: none;
+  }
+  .pick {
+    padding-inline: 8px;
+    min-width: 40px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .start,
+  .sound [role='slider'] {
+    transition: none;
+  }
+}

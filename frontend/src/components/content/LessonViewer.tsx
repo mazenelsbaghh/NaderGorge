@@ -1,23 +1,17 @@
 "use client";
 
-import { useState, useEffect } from "react";
 import Link from "next/link";
 import { FileText, FlaskConical, Maximize, Minimize, ClipboardCheck, LockKeyhole, RefreshCw, CalendarClock, Gamepad2 } from "lucide-react";
 import { StudentLessonLinks } from "@/components/content/StudentLessonLinks";
-import { useRouter, useSearchParams } from "next/navigation";
-import { useLessonFocusStore } from "@/stores/lesson-focus-store";
-import apiClient from "@/services/api-client";
-import toast from 'react-hot-toast';
-import { installLessonPageProtectionGuard } from "@/utils/video-page-guard";
+import { useRouter } from "next/navigation";
+import { useLessonWorkspace } from "@/hooks/useLessonWorkspace";
 import { getHomeworkComingSoonLabel } from "@/lib/homework-coming-soon";
 
-import { contentService, type LessonDetailDto, type ResourceDto } from "@/services/content-service";
+import type { LessonDetailDto } from "@/services/content-service";
 
 import { LessonCarousel } from "@/app/student/packages/[packageId]/lessons/[lessonId]/components/LessonCarousel";
 import { LessonCommentsSection } from "@/components/content/LessonCommentsSection";
 import { LessonMimGameFrame } from '@/components/mim-game/LessonMimGameFrame';
-import { canShowStudentMimGame, mimGameProgressKey, parseMimGameContent } from '@/lib/mim-game-contract';
-import { useAuthStore } from '@/stores/auth-store';
 
 const resourceActionClass = "flex w-full text-right items-start gap-4 rounded-[20px] border border-[var(--admin-border)] bg-[var(--admin-card-soft)] px-4 py-4 font-bold text-[var(--admin-primary)] transition-colors hover:bg-[var(--admin-card-strong)] focus-visible:ring-2 focus-visible:ring-[var(--admin-primary)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--admin-card)] sm:items-center sm:px-5";
 
@@ -29,107 +23,15 @@ export function LessonViewer({
   packageId?: string;
 }) {
   const router = useRouter();
-  const userId = useAuthStore((state) => state.user?.id);
-  const searchParams = useSearchParams();
-  const { isFocusMode, setFocusMode, toggleFocusMode } = useLessonFocusStore();
-  
-  useEffect(() => {
-    setFocusMode(true);
-    return () => setFocusMode(false);
-  }, [setFocusMode]);
-
-  const hasViewableLessonVideo = !lesson.isLocked
-    && lesson.videos.some((video) => video.hasAccess !== false);
-
-  useEffect(() => {
-    if (!hasViewableLessonVideo) return;
-
-    // The extension menu is document-wide, so limiting the guard to the
-    // player would leave the same download entry available elsewhere here.
-    return installLessonPageProtectionGuard(document);
-  }, [hasViewableLessonVideo]);
-
-  const requestedVideoId = searchParams.get("videoId");
-  const [selection, setSelection] = useState({ lessonId: lesson.id, requestedVideoId, videoId: requestedVideoId });
-  const sameSelectionContext = selection.lessonId === lesson.id && selection.requestedVideoId === requestedVideoId;
-  const selectedVideoId = sameSelectionContext ? selection.videoId : requestedVideoId;
-  const selectedIndex = lesson.videos.findIndex(video => video.id === selectedVideoId);
-  const firstPlayableIndex = lesson.videos.findIndex(video => video.hasAccess !== false);
-  const activeVideoIndex = selectedIndex >= 0 ? selectedIndex : Math.max(0, firstPlayableIndex);
-  const activeVideoId = lesson.videos[activeVideoIndex]?.id ?? null;
-
-  // Reconcile by ID before rendering children: reorders/deletions must never
-  // briefly mount another video, and metadata refreshes must retain selection.
-  if (!sameSelectionContext || selection.videoId !== activeVideoId) {
-    setSelection({ lessonId: lesson.id, requestedVideoId, videoId: activeVideoId });
-  }
-
-  const setActiveVideoIndex = (index: number) => {
-    setSelection({ lessonId: lesson.id, requestedVideoId, videoId: lesson.videos[index]?.id ?? null });
-  };
-
-  const [downloadingResourceId, setDownloadingResourceId] = useState<string | null>(null);
-  const [resources, setResources] = useState<ResourceDto[]>([]);
-  const [loadingResources, setLoadingResources] = useState(true);
-  const [resourceError, setResourceError] = useState(false);
-  const [resourceRetryKey, setResourceRetryKey] = useState(0);
-
-  useEffect(() => {
-    if (lesson.id) {
-      if (lesson.isVideoOnlyAccess) {
-        setResources([]);
-        setLoadingResources(false);
-        return;
-      }
-
-      setLoadingResources(true);
-      setResourceError(false);
-      contentService.getLessonResources(lesson.id)
-        .then((res) => {
-          setResources(res.data?.data ?? []);
-        })
-        .catch(() => {
-          setResourceError(true);
-        })
-        .finally(() => {
-          setLoadingResources(false);
-        });
-    }
-  }, [lesson, resourceRetryKey]);
-
-  const handleResourceClick = async (e: React.MouseEvent, resourceId: string) => {
-    e.preventDefault();
-    if (downloadingResourceId) return;
-    setDownloadingResourceId(resourceId);
-    try {
-      const response = await apiClient.post<{ success: boolean; downloadUrl: string }>(
-        `/content/resources/${resourceId}/sign-download`
-      );
-      if (response.data?.downloadUrl) {
-        const backendUrl = process.env.NEXT_PUBLIC_BACKEND_URL || 
-          (process.env.NEXT_PUBLIC_API_URL ? process.env.NEXT_PUBLIC_API_URL.replace(/\/api$/, '') : 'http://localhost:5245');
-        const fullUrl = `${backendUrl}${response.data.downloadUrl}`;
-        window.open(fullUrl, '_blank');
-      } else {
-        toast.error('تعذر تجهيز الملف. تحقق من اتصالك ثم حاول مرة أخرى.');
-      }
-    } catch (err) {
-      console.error("Error signing download URL:", err);
-      // Error is already toasted by apiClient interceptor
-    } finally {
-      setDownloadingResourceId(null);
-    }
-  };
+  const {
+    isFocusMode, toggleFocusMode, activeVideoIndex, setActiveVideoIndex,
+    resources, loadingResources, resourceError, retryResources,
+    downloadingResourceId, openResource, mimGameContent, mimGameKey,
+  } = useLessonWorkspace(lesson);
 
   const homeworkComingSoonLabel = getHomeworkComingSoonLabel(
     lesson.homeworkComingSoonOn
   );
-  const canPlayMimGame = Boolean(userId) && canShowStudentMimGame(lesson);
-  const mimGameContent = canPlayMimGame ? parseMimGameContent(lesson.mimGame.contentJson) : null;
-  const mimGameKey = canPlayMimGame && mimGameContent && userId
-    ? mimGameProgressKey({ userId, lessonId: lesson.id, fingerprint: lesson.mimGame.fingerprint, schemaVersion: lesson.mimGame.schemaVersion, mode: 'student' })
-    : null;
-
   const previousCourseworkLink = lesson.otherLessonWithCourseworkId && (
     <Link href={`/student/lessons/${lesson.otherLessonWithCourseworkId}`} className="inline-flex min-h-11 items-center font-bold text-[var(--admin-primary)] underline">
       افتح محاولاتك السابقة في الحصة
@@ -430,7 +332,7 @@ export function LessonViewer({
             ) : resourceError ? (
               <li role="alert" className="rounded-xl border border-[var(--admin-warning-20)] bg-[var(--admin-warning-10)] p-4 text-center">
                 <p className="font-bold text-[var(--admin-text)]">تعذر تحميل الملفات المرفقة. محتوى الدرس لم يتأثر.</p>
-                <button type="button" onClick={() => setResourceRetryKey((value) => value + 1)} className="admin-btn-ghost mt-3 min-h-11 px-4">
+                <button type="button" onClick={retryResources} className="admin-btn-ghost mt-3 min-h-11 px-4">
                   <RefreshCw className="h-4 w-4" aria-hidden="true" />
                   إعادة المحاولة
                 </button>
@@ -448,7 +350,7 @@ export function LessonViewer({
                       <button
                         type="button"
                         disabled={downloadingResourceId === res.id}
-                        onClick={(e) => handleResourceClick(e, res.id)}
+                        onClick={() => void openResource(res.id)}
                         className={`${resourceActionClass} disabled:opacity-50`}
                       >
                         <svg className="h-5 w-5 opacity-80 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">

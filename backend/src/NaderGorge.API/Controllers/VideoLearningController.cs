@@ -31,7 +31,8 @@ public sealed class VideoLearningController(VideoLearningService service) : Cont
     [HttpGet("{videoId:guid}/report"), Authorize(Roles = "Admin,Teacher")]
     public Task<IActionResult> Report(Guid videoId, CancellationToken ct) => Run(() => service.ReportAsync(Actor, videoId, ct));
     [HttpGet("review")]
-    public Task<IActionResult> Review(CancellationToken ct) => Run(() => service.ReviewAsync(Actor, ct));
+    public Task<IActionResult> Review(CancellationToken ct, [FromQuery] Guid? teacherId = null) =>
+        Run(() => service.ReviewAsync(Actor, ct, teacherId));
 
     private async Task<IActionResult> Run<T>(Func<Task<T>> action)
     {

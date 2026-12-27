@@ -13,6 +13,7 @@ import { useLiveSupportHub } from '@/hooks/useLiveSupportHub';
 import { useLiveSupportStore } from '@/stores/live-support-store';
 import { useAuthStore } from '@/stores/auth-store';
 import apiClient from '@/services/api-client';
+import { getTeacherSite } from '@/packages/surface-runtime/teacher-site';
 import { createClientId } from '@/lib/client-id';
 import { formatCairoDateTime } from '@/lib/cairo-time';
 
@@ -342,7 +343,7 @@ export function LiveSupportLauncher({ avoidMobileBottomNav = false }: LiveSuppor
   return <div dir="rtl" className={`fixed ${launcherPositionClass} left-2 z-[var(--z-floating)] sm:left-6`}>
     {open && <section role="dialog" aria-modal="true" aria-label="الدعم المباشر" className="mb-3 flex h-[min(680px,calc(100dvh-7rem))] w-[min(390px,calc(100vw-2rem))] flex-col overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl">
       <header className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
-        <div className="flex items-center gap-2"><span className="grid size-9 place-items-center rounded-xl bg-cyan-50 text-cyan-700"><Headphones size={19}/></span><div><h2 className="font-bold text-slate-900">الدعم المباشر</h2><p className="text-xs text-slate-500">فريق مسار</p></div></div>
+        <div className="flex items-center gap-2"><span className="grid size-9 place-items-center rounded-xl bg-cyan-50 text-cyan-700"><Headphones size={19}/></span><div><h2 className="font-bold text-slate-900">الدعم المباشر</h2><p className="text-xs text-slate-500">{getTeacherSite() ? 'فريق الدعم' : 'فريق مسار'}</p></div></div>
         <div className="flex items-center gap-1.5">
           {conversation && !['Closed', 'Abandoned'].includes(conversation.status) && (
             <button

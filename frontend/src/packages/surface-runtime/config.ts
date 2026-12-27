@@ -1,4 +1,5 @@
 import { parseSafeReturnUrl } from '@/lib/safe-return-url';
+import { getTeacherSite } from './teacher-site';
 
 export type SurfaceName =
   | 'landing'
@@ -46,7 +47,14 @@ export interface RouteBoundaryDecision {
   surface: SurfaceName;
 }
 
-const AUTH_PATHS = new Set(['/login', '/register', '/forgot-password']);
+const AUTH_PATHS = new Set([
+  '/login',
+  '/register',
+  '/forgot-password',
+  '/nader-george/login',
+  '/nader-george/register',
+  '/nader-george/forgot-password',
+]);
 
 function normalizeOrigin(origin: string) {
   return origin.endsWith('/') ? origin.slice(0, -1) : origin;
@@ -81,7 +89,11 @@ export function getSurfaceName(value?: string): SurfaceName {
   const domainOnly = host.split(':')[0];
   if (domainOnly.startsWith('admin.') || domainOnly.startsWith('super.'))
     return 'admin';
-  if (domainOnly.startsWith('app.') || domainOnly.startsWith('student.'))
+  if (
+    domainOnly.startsWith('app.') ||
+    domainOnly.startsWith('student.') ||
+    getTeacherSite(domainOnly)
+  )
     return 'student';
   if (domainOnly.startsWith('teacher.')) return 'teacher';
   if (domainOnly.startsWith('staff.') || domainOnly.startsWith('assistant.'))
@@ -126,6 +138,9 @@ export function getSurfaceOrigins(requestHost?: string): SurfaceOrigins {
     };
   }
 
+  // A teacher's own site keeps its students on its own host.
+  const ownStudentOrigin = getTeacherSite(hostname) && `${protocol}//${hostname}`;
+
   const isLvhLocal =
     hostname === 'lvh.me' ||
     hostname.endsWith('.lvh.me') ||
@@ -145,7 +160,7 @@ export function getSurfaceOrigins(requestHost?: string): SurfaceOrigins {
 
     return {
       landing: `${protocol}//${detectedDomain}`,
-      student: `${protocol}//app.${detectedDomain}`,
+      student: ownStudentOrigin || `${protocol}//app.${detectedDomain}`,
       admin: `${protocol}//admin.${detectedDomain}`,
       teacher: `${protocol}//teacher.${detectedDomain}`,
       assistant: `${protocol}//staff.${detectedDomain}`,
@@ -178,7 +193,7 @@ export function getSurfaceOrigins(requestHost?: string): SurfaceOrigins {
 
   return {
     landing: `${protocol}//${baseHost}${activePort}`,
-    student: `${protocol}//app.${baseHost}${activePort}`,
+    student: ownStudentOrigin || `${protocol}//app.${baseHost}${activePort}`,
     admin: `${protocol}//admin.${baseHost}${activePort}`,
     teacher: `${protocol}//teacher.${baseHost}${activePort}`,
     assistant: `${protocol}//staff.${baseHost}${activePort}`,

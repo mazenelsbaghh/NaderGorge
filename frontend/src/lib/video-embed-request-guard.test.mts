@@ -43,6 +43,21 @@ test('2026-09-02 Safari same-site metadata accepts the exact application origin'
   );
 });
 
+test("a teacher's own site may play its lessons behind the gateway", () => {
+  assert.equal(
+    validateVideoMediaRequest(
+      'http://nader-site:8738/api/video/hls?s=session-id',
+      requestHeaders({
+        referer: 'https://nader.massar-academy.net/student/packages/1/lessons/2',
+        'sec-fetch-site': 'same-origin',
+        'x-forwarded-host': 'nader.massar-academy.net',
+        'x-forwarded-proto': 'https',
+      }),
+    ),
+    null,
+  );
+});
+
 test('forwarded headers cannot authorize an unapproved host', () => {
   assert.equal(
     validateVideoEmbedNavigation(

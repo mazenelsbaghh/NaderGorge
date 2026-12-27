@@ -158,6 +158,7 @@ def load_inventory(path: Path, require_operator_files: bool = False) -> Inventor
         "ws.massar-academy.net",
         "assets.massar-academy.net",
         "emthntak.massar-academy.net",
+        "nader.massar-academy.net",
     }
     if set(hostnames) != expected:
         raise ValueError("inventory must contain the exact approved hostnames")

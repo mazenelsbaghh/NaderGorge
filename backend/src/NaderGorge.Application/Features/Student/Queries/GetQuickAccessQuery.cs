@@ -6,7 +6,7 @@ using NaderGorge.Domain.Interfaces;
 
 namespace NaderGorge.Application.Features.Student.Queries;
 
-public record GetQuickAccessQuery(Guid UserId) : IRequest<ApiResponse<List<QuickAccessItemDto>>>;
+public record GetQuickAccessQuery(Guid UserId, Guid? TeacherId = null) : IRequest<ApiResponse<List<QuickAccessItemDto>>>;
 
 public record QuickAccessItemDto(
     string Title,
@@ -224,6 +224,16 @@ public class GetQuickAccessQueryHandler : IRequestHandler<GetQuickAccessQuery, A
                     ));
                 }
             }
+        }
+
+        if (request.TeacherId is { } teacherId)
+        {
+            var packageIds = list.Select(item => item.PackageId).Distinct().ToList();
+            var teacherPackageIds = await _db.Packages.AsNoTracking()
+                .Where(package => packageIds.Contains(package.Id) && package.TeacherId == teacherId)
+                .Select(package => package.Id)
+                .ToListAsync(ct);
+            list.RemoveAll(item => item.PackageId is not { } packageId || !teacherPackageIds.Contains(packageId));
         }
 
         return ApiResponse<List<QuickAccessItemDto>>.Ok(list);

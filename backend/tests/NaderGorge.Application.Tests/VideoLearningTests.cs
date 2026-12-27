@@ -176,6 +176,29 @@ public sealed class VideoLearningTests
             new(Guid.NewGuid(), disabled.Version, "note", 0, "ملاحظة"), default));
     }
 
+    [Fact]
+    public async Task Review_can_be_limited_to_one_teacher()
+    {
+        await using var db = TestAppDbContextFactory.Create();
+        var (student, _, _, _) = await Seed(db);
+        LessonVideo Difficult(string title)
+        {
+            var teacher = new TeacherProfile { User = new User { FullName = title, PhoneNumber = title, IsActive = true } };
+            var section = new ContentSection { Title = title, Term = new Term { Title = title, Package = new Package { Name = title, Description = title, Teacher = teacher } } };
+            var video = new LessonVideo { Title = title, Lesson = new Lesson { Title = title, ContentSection = section }, Provider = "youtube", IsActive = true };
+            db.Add(new VideoLearningEntry { LessonVideo = video, StudentId = student.Id, SourceRevision = video.SourceRevision, Kind = "understanding", Text = "lost", Seconds = 20 });
+            return video;
+        }
+        var own = Difficult("History");
+        Difficult("Physics");
+        await db.SaveChangesAsync();
+        var service = new VideoLearningService(db, new Access(student.Id), new Ai());
+
+        Assert.Equal(2, ((IEnumerable<object>)await service.ReviewAsync(student.Id, default)).Count());
+        var scoped = (IEnumerable<object>)await service.ReviewAsync(student.Id, default, own.Lesson.ContentSection.Term.Package.TeacherId);
+        Assert.Contains("History", Assert.Single(scoped).ToString());
+    }
+
     private static async Task<(User, LessonVideo, VideoLearningConfiguration, LearningActivity)> Seed(NaderGorge.Infrastructure.Data.AppDbContext db)
     {
         var student = new User { FullName = "طالب", PhoneNumber = "01000000001", IsActive = true };

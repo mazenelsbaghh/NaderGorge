@@ -72,6 +72,8 @@ services:
       EmthntakAdmin__ApiUrl: http://10.77.0.11:8397/api/massar
       EmthntakAdmin__ApiHost: emthntak.massar-academy.net
       EmthntakAdmin__KeyFile: /app/App_Data/private/emthntak/bridge.key
+      # Every browser surface that may call the API with the shared login cookie.
+      Cors__AllowedOrigins: https://massar-academy.net,https://app.massar-academy.net,https://admin.massar-academy.net,https://teacher.massar-academy.net,https://staff.massar-academy.net,https://nader.massar-academy.net
       Cluster__NodeId: ${MASSAR_NODE_ID}
       Cluster__ReleaseId: ${MASSAR_RELEASE_ID}
       AiMediaRelay__Secret: ${AI_MEDIA_RELAY_SECRET:?AI_MEDIA_RELAY_SECRET is required}

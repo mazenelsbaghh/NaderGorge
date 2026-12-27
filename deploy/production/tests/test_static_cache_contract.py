@@ -40,7 +40,7 @@ def test_hashed_next_assets_are_immutable_for_every_frontend_surface() -> None:
     source = NGINX_CONFIG.read_text(encoding="utf-8")
     blocks = _location_blocks(source, "location ^~ /_next/static/")
 
-    assert len(blocks) == 5
+    assert len(blocks) == 6
     for block in blocks:
         assert _max_age(block) >= 31_536_000
         assert "immutable" in block

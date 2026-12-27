@@ -6,7 +6,13 @@ import { Wrench } from 'lucide-react';
 import apiClient from '@/services/api-client';
 import Image from 'next/image';
 
-export function MaintenanceGuard({ children }: { children: React.ReactNode }) {
+interface MaintenanceGuardProps {
+  children: React.ReactNode;
+  /** Replaces Massar's notice on sites with their own look. */
+  renderNotice?: (message: string) => React.ReactNode;
+}
+
+export function MaintenanceGuard({ children, renderNotice }: MaintenanceGuardProps) {
   const { user } = useAuthStore();
   const [isMaintenance, setIsMaintenance] = useState(false);
   const [maintenanceMessage, setMaintenanceMessage] = useState('المنصة في أعمال الصيانة حالياً، سنعود قريباً.');
@@ -47,6 +53,8 @@ export function MaintenanceGuard({ children }: { children: React.ReactNode }) {
       </div>
     );
   }
+
+  if (isMaintenance && !isStaff && renderNotice) return renderNotice(maintenanceMessage);
 
   if (isMaintenance && !isStaff) {
     return (

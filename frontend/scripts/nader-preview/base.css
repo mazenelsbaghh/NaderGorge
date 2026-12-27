@@ -1,0 +1,24 @@
+@import 'tailwindcss/preflight.css';
+@import '@fontsource/tajawal/400.css';
+@import '@fontsource/tajawal/500.css';
+@import '@fontsource/tajawal/700.css';
+@import '@fontsource/tajawal/800.css';
+@font-face {
+  font-family: Ruqaa;
+  src: url('../../src/app/nader-george/ArefRuqaa-Bold.ttf') format('truetype');
+  font-weight: 700;
+  font-display: swap;
+}
+:root {
+  --font-tajawal: 'Tajawal';
+  --ruqaa: 'Ruqaa';
+  background: #100d0c;
+}
+html,
+body {
+  min-height: 100%;
+  overflow-x: clip;
+}
+.public-page-scroll {
+  touch-action: pan-y;
+}
