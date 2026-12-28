@@ -1,6 +1,18 @@
 import apiClient from '@/services/api-client';
 
+export interface WalletTeacher {
+  id: string;
+  name: string;
+  available: boolean;
+}
+
+export interface WalletTeacherScope {
+  allTeachers: boolean;
+  teacherIds: string[];
+}
+
 export interface WalletDto {
+  teacherScope: WalletTeacherScope;
   id: string;
   phoneNumber: string;
   label: string;
@@ -22,6 +34,7 @@ export interface WalletDto {
 }
 
 export interface CreateWalletDto {
+  teacherScope: WalletTeacherScope;
   phoneNumber: string;
   label: string;
   dailyLimit: number;
@@ -30,6 +43,7 @@ export interface CreateWalletDto {
 }
 
 export interface UpdateWalletLimitsDto {
+  teacherScope?: WalletTeacherScope;
   label: string;
   dailyLimit: number;
   monthlyLimit: number;
@@ -195,6 +209,11 @@ export interface RechargeMessageConflictDto {
 }
 
 export const walletService = {
+  getTeachers: async () => {
+    const { data } = await apiClient.get<{ data: WalletTeacher[] }>('/admin/wallets/teachers');
+    return data.data;
+  },
+
   getWallets: async () => {
     const { data } = await apiClient.get<{ success: boolean; data: WalletDto[] }>('/admin/wallets');
     return data.data;

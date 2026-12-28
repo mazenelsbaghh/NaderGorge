@@ -3,6 +3,7 @@ import apiClient from '@/services/api-client';
 export interface InitiateRechargeResponse {
   rechargeRequestId: string;
   reviewCode: string;
+  proofOnly?: boolean;
   walletPhoneNumber: string;
   walletLabel: string;
   expirationTime: string;
@@ -26,6 +27,7 @@ export interface StudentRechargeRequestDto {
   originalSenderPhoneNumber?: string;
   requiresSenderPhoneConfirmation: boolean;
   walletLabel: string;
+  proofOnly?: boolean;
   walletPhoneNumber: string;
   status: number | string;
   screenshotUrl?: string;

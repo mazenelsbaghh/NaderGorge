@@ -95,6 +95,7 @@ public class GetWalletsQueryHandler : IRequestHandler<GetWalletsQuery, ApiRespon
                 IsRechargePaused = w.IsRechargePaused && (!w.RechargeResumeAt.HasValue || w.RechargeResumeAt > now),
                 RechargePauseMessage = w.RechargePauseMessage,
                 RechargeResumeAt = w.RechargeResumeAt,
+                TeacherScope = WalletTeacherScope.From(w.AllowedTeacherIds),
                 SmsSenderFilters = filters,
                 DailyReceived = dailyReceived,
                 MonthlyReceived = monthlyReceived,

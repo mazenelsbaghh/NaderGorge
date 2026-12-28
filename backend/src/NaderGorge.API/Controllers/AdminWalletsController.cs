@@ -32,6 +32,10 @@ public class AdminWalletsController : ControllerBase
         return result.Success ? Ok(result) : BadRequest(result);
     }
 
+    [HttpGet("teachers")]
+    public async Task<IActionResult> GetWalletTeachers(CancellationToken ct)
+        => Ok(await _mediator.Send(new GetWalletTeachersQuery(), ct));
+
     [HttpPost]
     public async Task<IActionResult> CreateWallet([FromBody] CreateWalletRequestDto dto, CancellationToken ct)
     {
@@ -40,7 +44,8 @@ public class AdminWalletsController : ControllerBase
             dto.Label,
             dto.DailyLimit,
             dto.MonthlyLimit,
-            dto.SmsSenderFilters), ct);
+            dto.SmsSenderFilters,
+            dto.TeacherScope), ct);
         return result.Success ? Ok(result) : BadRequest(result);
     }
 
@@ -63,6 +68,7 @@ public class AdminWalletsController : ControllerBase
     {
         var settings = new WalletSettingsUpdate
         {
+            TeacherScope = dto.TeacherScope,
             Label = dto.Label,
             DailyLimit = dto.DailyLimit,
             MonthlyLimit = dto.MonthlyLimit,
@@ -169,7 +175,8 @@ public record CreateWalletRequestDto(
     string Label,
     decimal DailyLimit,
     decimal MonthlyLimit,
-    List<string> SmsSenderFilters);
+    List<string> SmsSenderFilters,
+    WalletTeacherScope? TeacherScope = null);
 
 public record ToggleWalletRequestDto(bool IsActive);
 
@@ -180,7 +187,8 @@ public record UpdateWalletLimitsRequestDto(
     List<string> SmsSenderFilters,
     bool? IsRechargePaused = null,
     string? RechargePauseMessage = null,
-    DateTime? RechargeResumeAt = null);
+    DateTime? RechargeResumeAt = null,
+    WalletTeacherScope? TeacherScope = null);
 
 public record ResolveRechargeRequestDto(
     bool Approve,

@@ -5,6 +5,7 @@ namespace NaderGorge.Application.Features.Admin.Wallets;
 
 public record WalletDto
 {
+    public WalletTeacherScope TeacherScope { get; init; } = WalletTeacherScope.From(null);
     public Guid Id { get; set; }
     public string PhoneNumber { get; set; } = string.Empty;
     public string Label { get; set; } = string.Empty;

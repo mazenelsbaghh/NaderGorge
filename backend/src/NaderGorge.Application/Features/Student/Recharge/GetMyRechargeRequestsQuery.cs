@@ -25,6 +25,7 @@ public class StudentRechargeRequestDto
     public string? OriginalSenderPhoneNumber { get; set; }
     public bool RequiresSenderPhoneConfirmation { get; set; }
     public string WalletLabel { get; set; } = string.Empty;
+    public bool ProofOnly { get; set; }
     public string WalletPhoneNumber { get; set; } = string.Empty;
     public RechargeRequestStatus Status { get; set; }
     public string? ScreenshotUrl { get; set; }
@@ -64,9 +65,11 @@ public class GetMyRechargeRequestsQueryHandler : IRequestHandler<GetMyRechargeRe
                 SenderPhoneNumber = r.SenderPhoneNumber,
                 OriginalSenderPhoneNumber = r.OriginalSenderPhoneNumber,
                 RequiresSenderPhoneConfirmation = r.RequiresSenderPhoneConfirmation,
-                WalletLabel = r.Wallet.Label,
-                // Never keep advertising a wallet after an operator disables it.
-                WalletPhoneNumber = r.Wallet.IsActive ? r.Wallet.PhoneNumber : string.Empty,
+                WalletLabel = r.Wallet.AllowsTeacher(r.TeacherId) ? r.Wallet.Label : "محفظة سابقة",
+                WalletPhoneNumber = r.Wallet.IsActive && r.Wallet.AllowsTeacher(r.TeacherId)
+                    ? r.Wallet.PhoneNumber : string.Empty,
+                ProofOnly = r.Status == RechargeRequestStatus.Pending && r.Wallet.IsActive
+                    && !r.Wallet.AllowsTeacher(r.TeacherId) && string.IsNullOrEmpty(r.ScreenshotUrl),
                 Status = r.Status,
                 ScreenshotUrl = r.ScreenshotUrl,
                 RejectionReason = r.RejectionReason,

@@ -25,7 +25,8 @@ import {
 } from '@/components/admin';
 import { formatRelativeDate } from '@/components/admin/admin-utils';
 import NeumorphButton from '@/components/ui/neumorph-button';
-import { walletService, type WalletDto, type CreateWalletDto, type UpdateWalletLimitsDto } from '@/services/wallet-service';
+import { WalletTeacherPicker } from './WalletTeacherPicker';
+import { walletService, type WalletTeacher, type WalletTeacherScope, type WalletDto, type CreateWalletDto, type UpdateWalletLimitsDto } from '@/services/wallet-service';
 import toast from 'react-hot-toast';
 
 const SMS_SENDER_OPTIONS = [
@@ -46,6 +47,10 @@ const toLocalDateTimeInput = (dateTimeValue?: string) => {
 };
 
 export default function AdminWalletsPageClient() {
+  const [teachers, setTeachers] = useState<WalletTeacher[] | null>(null);
+  const [teacherError, setTeacherError] = useState(false);
+  const [scope, setScope] = useState<WalletTeacherScope>({ allTeachers: true, teacherIds: [] });
+  const teacherScope = scope.allTeachers ? { allTeachers: true, teacherIds: [] } : scope;
   const [wallets, setWallets] = useState<WalletDto[]>([]);
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
@@ -74,7 +79,13 @@ export default function AdminWalletsPageClient() {
     );
   };
 
+  const loadTeachers = () => {
+    setTeacherError(false);
+    void walletService.getTeachers().then(setTeachers).catch(() => setTeacherError(true));
+  };
+
   useEffect(() => {
+    loadTeachers();
     fetchWallets();
   }, []);
 
@@ -138,10 +149,16 @@ export default function AdminWalletsPageClient() {
     setIsRechargePaused(false);
     setRechargePauseMessage(DEFAULT_RECHARGE_PAUSE_MESSAGE);
     setRechargeResumeAt('');
+    setScope({ allTeachers: true, teacherIds: [] });
     setActiveModal('add');
   };
 
   const handleOpenEditModal = (wallet: WalletDto) => {
+    if (!wallet.teacherScope) {
+      toast.error('حدّث الصفحة لتحميل إعدادات ظهور المحفظة قبل التعديل.');
+      return;
+    }
+    setScope(wallet.teacherScope);
     setSelectedWallet(wallet);
     setLabel(wallet.label);
     setDailyLimit(wallet.dailyLimit);
@@ -160,6 +177,11 @@ export default function AdminWalletsPageClient() {
       return;
     }
 
+    if (!teacherScope.allTeachers && !teacherScope.teacherIds.length) {
+      toast.error('اختر مدرسًا واحدًا على الأقل.');
+      return;
+    }
+
     if (smsSenderFilters.length === 0) {
       toast.error('اختر اسم مرسل واحد على الأقل.');
       return;
@@ -170,6 +192,7 @@ export default function AdminWalletsPageClient() {
       label: label.trim(),
       dailyLimit,
       monthlyLimit,
+      teacherScope,
       smsSenderFilters,
     };
 
@@ -200,6 +223,11 @@ export default function AdminWalletsPageClient() {
       return;
     }
 
+    if (!teacherScope.allTeachers && !teacherScope.teacherIds.length) {
+      toast.error('اختر مدرسًا واحدًا على الأقل.');
+      return;
+    }
+
     if (smsSenderFilters.length === 0) {
       toast.error('اختر اسم مرسل واحد على الأقل.');
       return;
@@ -209,6 +237,7 @@ export default function AdminWalletsPageClient() {
       label: label.trim(),
       dailyLimit,
       monthlyLimit,
+      teacherScope: scope === selectedWallet.teacherScope ? undefined : teacherScope,
       smsSenderFilters,
       isRechargePaused,
       rechargePauseMessage: isRechargePaused ? rechargePauseMessage.trim() : undefined,
@@ -257,6 +286,11 @@ export default function AdminWalletsPageClient() {
           <div>
             <div className="font-bold text-[var(--admin-text)] text-sm">{w.label}</div>
             <div className="text-xs text-[var(--admin-muted)] font-mono mt-0.5">{w.phoneNumber}</div>
+            <div className="mt-1 max-w-60 whitespace-normal text-xs font-bold text-[var(--admin-primary)]">
+              {!w.teacherScope ? 'تحتاج تحديث الصفحة' : w.teacherScope.allTeachers ? 'كل المدرسين' : teachers
+                ? w.teacherScope.teacherIds.map(id => teachers.find(t => t.id === id)?.name ?? 'مدرس غير متاح').join('، ')
+                : `عدد المدرسين المحددين ${w.teacherScope.teacherIds.length}`}
+            </div>
           </div>
         </div>
       )
@@ -545,6 +579,8 @@ export default function AdminWalletsPageClient() {
             />
           </div>
 
+          <WalletTeacherPicker value={scope} onChange={setScope} teachers={teachers} failed={teacherError} retry={loadTeachers} />
+
           <div className="grid grid-cols-2 gap-4">
             <div className="flex flex-col gap-1.5">
               <label className="text-sm font-bold text-[var(--admin-text)]">الحد اليومي (ج.م)</label>
@@ -637,6 +673,8 @@ export default function AdminWalletsPageClient() {
               className="admin-input"
             />
           </div>
+
+          <WalletTeacherPicker value={scope} onChange={setScope} teachers={teachers} failed={teacherError} retry={loadTeachers} />
 
           <div className="grid grid-cols-2 gap-4">
             <div className="flex flex-col gap-1.5">

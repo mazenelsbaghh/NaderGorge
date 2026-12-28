@@ -516,13 +516,14 @@ export default function StudentRechargePageClient() {
 
   const resumeRechargeReservation = (reservation: StudentRechargeRequestDto) => {
     if (reservation.screenshotUrl) return;
-    if (!reservation.reservationExpiresAt || !reservation.walletPhoneNumber) {
+    if (!reservation.reservationExpiresAt || (!reservation.walletPhoneNumber && !reservation.proofOnly)) {
       toast.error('حجز المحفظة لم يعد متاحًا. ألغِ الطلب الحالي ثم ابدأ طلبًا جديدًا.');
       return;
     }
     setRechargeData({
       rechargeRequestId: reservation.id,
       reviewCode: reservation.reviewCode,
+      proofOnly: reservation.proofOnly,
       walletPhoneNumber: reservation.walletPhoneNumber,
       walletLabel: reservation.walletLabel,
       expirationTime: reservation.reservationExpiresAt,
@@ -574,6 +575,8 @@ export default function StudentRechargePageClient() {
   const isConfirmingProofUpload = proofUploadProgress === 100;
   const pendingRequest = requests.find((request) => isPendingRechargeStatus(request.status));
   const hasPendingRequest = Boolean(pendingRequest);
+  const proofOnly = rechargeData?.proofOnly || requests.some(request =>
+    request.id === rechargeData?.rechargeRequestId && request.proofOnly);
 
   return (
     <div className="space-y-8 pb-10">
@@ -716,39 +719,47 @@ export default function StudentRechargePageClient() {
             <div className="bg-amber-500/10 border border-amber-500/30 text-[var(--admin-primary-strong)] rounded-2xl p-4 flex items-start gap-3">
               <Clock className="h-5 w-5 shrink-0 mt-0.5 animate-pulse text-amber-500" />
               <div className="space-y-1">
-                <div className="font-bold text-sm">قم بالتحويل قبل انتهاء المهلة:</div>
+                <div className="font-bold text-sm">{proofOnly ? 'ارفع إثبات التحويل السابق قبل انتهاء المهلة' : 'قم بالتحويل قبل انتهاء المهلة'}</div>
                 <div className="font-black text-2xl font-mono tracking-wider text-amber-600 dark:text-amber-500">
                   {formatTimer(timeLeft)}
                 </div>
                 <div className="text-sm font-semibold text-[var(--admin-muted)] leading-relaxed">
-                  يتم حجز المحفظة مؤقتاً لتفادي تخطي حدود الاستقبال. كود المراجعة: <span className="font-mono font-black text-[var(--admin-text)]">{reviewCode}</span>
+                  {!proofOnly && 'يتم حجز المحفظة مؤقتاً لتفادي تخطي حدود الاستقبال. '}كود المراجعة: <span className="font-mono font-black text-[var(--admin-text)]">{reviewCode}</span>
                 </div>
               </div>
             </div>
 
             {/* Target Wallet Card */}
             <div className="rounded-2xl border border-[var(--admin-border)] bg-[var(--admin-card-soft)] p-5 space-y-4">
-              <div className="text-xs font-bold text-[var(--admin-muted)] tracking-wider uppercase">حول المبلغ إلى المحفظة التالية:</div>
-              <div className="flex items-center justify-between">
-                <div>
-                  <div className="font-black text-xl text-[var(--admin-text)] tracking-wider font-mono">
-                    {rechargeData.walletPhoneNumber}
-                  </div>
-                  <div className="text-xs font-bold text-[var(--admin-primary-strong)] mt-0.5">
-                    {rechargeData.walletLabel}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => handleCopyNumber(rechargeData.walletPhoneNumber)}
-                  className="flex items-center gap-1 px-3 py-1.5 rounded-lg border border-[var(--admin-border)] bg-[var(--admin-card)] text-xs font-bold text-[var(--admin-muted)] hover:text-[var(--admin-primary)] transition-[color,background-color,border-color,opacity,transform,box-shadow]"
-                >
-                  <Copy className="h-3.5 w-3.5" />
-                  <span>نسخ الرقم</span>
-                </button>
-              </div>
+              {proofOnly ? (
+                <p role="status" className="text-sm font-bold leading-6">
+                  لم يعد هذا الرقم متاحًا للمدرس. لو حوّلت بالفعل ارفع الإثبات هنا. لو لم تحوّل، ألغِ الحجز وابدأ طلبًا جديدًا.
+                </p>
+              ) : (
+                <>
+                    <div className="text-xs font-bold text-[var(--admin-muted)] tracking-wider uppercase">حول المبلغ إلى المحفظة التالية:</div>
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <div className="font-black text-xl text-[var(--admin-text)] tracking-wider font-mono">
+                          {rechargeData.walletPhoneNumber}
+                        </div>
+                        <div className="text-xs font-bold text-[var(--admin-primary-strong)] mt-0.5">
+                          {rechargeData.walletLabel}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyNumber(rechargeData.walletPhoneNumber)}
+                        className="flex items-center gap-1 px-3 py-1.5 rounded-lg border border-[var(--admin-border)] bg-[var(--admin-card)] text-xs font-bold text-[var(--admin-muted)] hover:text-[var(--admin-primary)] transition-[color,background-color,border-color,opacity,transform,box-shadow]"
+                      >
+                        <Copy className="h-3.5 w-3.5" />
+                        <span>نسخ الرقم</span>
+                      </button>
+                    </div>
+                </>
+              )}
               <div className="border-t border-[var(--admin-border)] pt-3 text-xs font-bold text-[var(--admin-text)] flex justify-between">
-                <span>المبلغ المطلوب تحويله:</span>
+                <span>{proofOnly ? 'مبلغ الطلب' : 'المبلغ المطلوب تحويله'}</span>
                 <span className="font-mono text-sm text-[var(--admin-primary)]">{amount} ج.م</span>
               </div>
               <div className="border-t border-[var(--admin-border)] pt-3 text-xs font-bold text-[var(--admin-text)] flex justify-between gap-3">
@@ -1051,7 +1062,7 @@ export default function StudentRechargePageClient() {
           <div className="w-full max-w-md space-y-5 rounded-2xl border border-amber-300 bg-[var(--admin-card)] p-5 shadow-2xl sm:p-6">
             <div className="space-y-2">
               <h2 id="pending-recharge-title" className="text-xl font-black text-[var(--admin-text)]">يوجد طلب شحن معلق</h2>
-              <p className="text-sm font-semibold leading-6 text-[var(--admin-muted)]">{pendingRequest.screenshotUrl ? 'تم رفع الإثبات والطلب ظاهر للإدارة وتحت المراجعة. يمكنك الانتظار أو إلغاء الطلب.' : 'هذا حجز لم يكتمل رفع إثباته بعد. استكمل نفس الطلب بدل إلغائه وإنشاء طلب جديد.'}</p>
+              <p className="text-sm font-semibold leading-6 text-[var(--admin-muted)]">{pendingRequest.screenshotUrl ? 'تم رفع الإثبات والطلب ظاهر للإدارة وتحت المراجعة. يمكنك الانتظار أو إلغاء الطلب.' : pendingRequest.proofOnly ? 'الرقم لم يعد متاحًا لهذا المدرس. استكمل الطلب فقط لو حوّلت بالفعل.' : 'هذا حجز لم يكتمل رفع إثباته بعد. استكمل نفس الطلب بدل إلغائه وإنشاء طلب جديد.'}</p>
             </div>
             <dl className="grid grid-cols-2 gap-3 rounded-xl border border-[var(--admin-border)] bg-[var(--admin-card-soft)] p-4 text-sm">
               <div><dt className="font-bold text-[var(--admin-muted)]">المبلغ</dt><dd className="mt-1 font-mono font-black text-[var(--admin-text)]">{pendingRequest.amount} ج.م</dd></div>
@@ -1060,7 +1071,7 @@ export default function StudentRechargePageClient() {
               <div className="col-span-2"><dt className="font-bold text-[var(--admin-muted)]">نوع الرصيد</dt><dd className="mt-1 font-black text-[var(--admin-text)]">{pendingRequest.teacherName ? `للأستاذ ${pendingRequest.teacherName}` : 'عام'}</dd></div>
             </dl>
             {!pendingRequest.screenshotUrl ? (
-              <button type="button" disabled={loading || cancelling || !pendingRequest.walletPhoneNumber} onClick={() => void resumePendingRecharge()} className="min-h-11 w-full rounded-xl bg-[var(--admin-primary)] px-4 py-3 text-sm font-black text-[var(--admin-primary-contrast)] disabled:opacity-50">
+              <button type="button" disabled={loading || cancelling || (!pendingRequest.walletPhoneNumber && !pendingRequest.proofOnly)} onClick={() => void resumePendingRecharge()} className="min-h-11 w-full rounded-xl bg-[var(--admin-primary)] px-4 py-3 text-sm font-black text-[var(--admin-primary-contrast)] disabled:opacity-50">
                 {loading ? 'جارٍ تحديث حالة الطلب...' : 'استكمال الطلب ورفع الإثبات'}
               </button>
             ) : null}

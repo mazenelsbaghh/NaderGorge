@@ -48,12 +48,14 @@ public class InitiateRechargeCommandHandler : IRequestHandler<InitiateRechargeCo
         if (!teacherExists)
             return ApiResponse<InitiateRechargeDto>.Fail("المدرس المختار غير متاح للشحن حالياً.");
 
-        var activeWallets = await _db.DigitalWallets
+        var activeWallets = (await _db.DigitalWallets
             .Where(w => w.IsActive)
-            .ToListAsync(ct);
+            .ToListAsync(ct))
+            .Where(w => w.AllowsTeacher(request.TeacherId))
+            .ToList();
 
         if (!activeWallets.Any())
-            return ApiResponse<InitiateRechargeDto>.Fail("عذراً، لا توجد محافظ شحن نشطة حالياً. يرجى المحاولة لاحقاً.");
+            return ApiResponse<InitiateRechargeDto>.Fail("عذراً، لا توجد محافظ شحن متاحة لهذا المدرس حالياً. يرجى المحاولة لاحقاً.");
 
         var now = DateTime.UtcNow;
         var availableWallets = activeWallets
@@ -75,7 +77,6 @@ public class InitiateRechargeCommandHandler : IRequestHandler<InitiateRechargeCo
         var pendingCutoff = now.AddHours(-RechargeRequestExpiryService.PendingLifetimeHours);
         var existingPending = await _db.RechargeRequests
             .AsNoTracking()
-            .Include(recharge => recharge.Wallet)
             .Where(recharge => recharge.UserId == request.UserId
                 && recharge.Status == RechargeRequestStatus.Pending)
             .OrderByDescending(recharge => recharge.CreatedAt)
@@ -84,7 +85,7 @@ public class InitiateRechargeCommandHandler : IRequestHandler<InitiateRechargeCo
         if (existingPending != null)
         {
             return ApiResponse<InitiateRechargeDto>.Fail(
-                $"لديك طلب شحن معلق بالفعل على محفظة {existingPending.Wallet.Label}. ألغِ الطلب الحالي أولاً أو انتظر الموافقة أو الرفض قبل إنشاء طلب جديد.",
+                "لديك طلب شحن معلق بالفعل. ألغِ الطلب الحالي أولاً أو انتظر الموافقة أو الرفض قبل إنشاء طلب جديد.",
                 ["PENDING_RECHARGE_REQUEST_EXISTS"]);
         }
 

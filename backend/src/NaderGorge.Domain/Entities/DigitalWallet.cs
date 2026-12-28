@@ -15,6 +15,12 @@ public class DigitalWallet : BaseEntity
     public string DeviceStatus { get; set; } = "Disconnected";
     public DateTime? LastSeenAt { get; set; }
     public bool IsActive { get; set; } = true;
+    // NULL keeps existing wallets available for all teachers. An empty list never grants access.
+    public Guid[]? AllowedTeacherIds { get; set; }
+
+    public bool AllowsTeacher(Guid? teacherId) =>
+        AllowedTeacherIds is null || (teacherId.HasValue && Array.IndexOf(AllowedTeacherIds, teacherId.Value) >= 0);
+
     public bool IsRechargePaused { get; set; }
     public string RechargePauseMessage { get; set; } = string.Empty;
     public DateTime? RechargeResumeAt { get; set; }

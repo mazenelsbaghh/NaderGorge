@@ -17,7 +17,8 @@ public record CreateWalletCommand(
     string Label,
     decimal DailyLimit,
     decimal MonthlyLimit,
-    List<string> SmsSenderFilters) : IRequest<ApiResponse<WalletDto>>;
+    List<string> SmsSenderFilters,
+    WalletTeacherScope? TeacherScope = null) : IRequest<ApiResponse<WalletDto>>;
 
 public class CreateWalletCommandHandler : IRequestHandler<CreateWalletCommand, ApiResponse<WalletDto>>
 {
@@ -42,6 +43,9 @@ public class CreateWalletCommandHandler : IRequestHandler<CreateWalletCommand, A
         if (request.MonthlyLimit < request.DailyLimit)
             return ApiResponse<WalletDto>.Fail("الحد الشهري لا يمكن أن يكون أقل من الحد اليومي");
 
+        if (request.TeacherScope is { } scope && await scope.ValidateAsync(_db, ct) is { } error)
+            return ApiResponse<WalletDto>.Fail(error);
+
         // Validate unique phone number
         var exists = await _db.DigitalWallets.AnyAsync(w => w.PhoneNumber == request.PhoneNumber, ct);
         if (exists)
@@ -62,6 +66,7 @@ public class CreateWalletCommandHandler : IRequestHandler<CreateWalletCommand, A
 
         var wallet = new DigitalWallet
         {
+            AllowedTeacherIds = request.TeacherScope?.ToIds(),
             PhoneNumber = request.PhoneNumber,
             Label = request.Label,
             DailyLimit = request.DailyLimit,
@@ -79,6 +84,7 @@ public class CreateWalletCommandHandler : IRequestHandler<CreateWalletCommand, A
         var dto = new WalletDto
         {
             Id = wallet.Id,
+            TeacherScope = WalletTeacherScope.From(wallet.AllowedTeacherIds),
             PhoneNumber = wallet.PhoneNumber,
             Label = wallet.Label,
             DailyLimit = wallet.DailyLimit,

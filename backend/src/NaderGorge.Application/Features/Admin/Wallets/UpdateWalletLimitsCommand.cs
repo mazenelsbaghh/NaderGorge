@@ -17,6 +17,7 @@ public sealed record WalletSettingsUpdate
     public required decimal DailyLimit { get; init; }
     public required decimal MonthlyLimit { get; init; }
     public required List<string> SmsSenderFilters { get; init; }
+    public WalletTeacherScope? TeacherScope { get; init; }
     public bool? IsRechargePaused { get; init; }
     public string? RechargePauseMessage { get; init; }
     public DateTime? RechargeResumeAt { get; init; }
@@ -55,6 +56,14 @@ public class UpdateWalletLimitsCommandHandler : IRequestHandler<UpdateWalletLimi
 
         if (pauseMessage.Length > 500)
             return ApiResponse.Fail("رسالة إيقاف التحويل يجب ألا تتجاوز 500 حرف");
+
+        // Older clients editing limits omit this field. Keep the existing restriction.
+        if (settings.TeacherScope is { } scope)
+        {
+            if (await scope.ValidateAsync(_db, ct) is { } error)
+                return ApiResponse.Fail(error);
+            wallet.AllowedTeacherIds = scope.ToIds();
+        }
 
         wallet.Label = settings.Label;
         wallet.DailyLimit = settings.DailyLimit;

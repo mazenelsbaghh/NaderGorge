@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using NaderGorge.Application.Features.Admin.Recharge;
+using NaderGorge.Application.Features.Admin.Wallets;
 using NaderGorge.Application.Features.Student.Recharge;
 using NaderGorge.Application.Services;
 using NaderGorge.Domain.Entities;
@@ -683,6 +684,75 @@ public sealed class RechargeDecisionAndWalletAssignmentTests
         Assert.Equal(0m, balance.CurrentBalance);
         Assert.Equal(0m, wallet.CurrentBalance);
         Assert.Single(await db.BalanceTransactions.Where(transaction => transaction.TransactionType == "RechargeReversal").ToListAsync());
+    }
+
+    [Fact]
+    public async Task A_restricted_number_is_offered_only_for_the_selected_teachers_even_with_more_capacity()
+    {
+        await using var db = TestAppDbContextFactory.Create();
+        var first = await SeedRechargeTeacherAsync(db, "01100000101");
+        var second = await SeedRechargeTeacherAsync(db, "01100000102");
+        var other = await SeedRechargeTeacherAsync(db, "01100000103");
+        var created = await new CreateWalletCommandHandler(db).Handle(new CreateWalletCommand(
+            "01010000104", "مخصصة", 1000, 2000, ["VodafoneCash"],
+            new WalletTeacherScope(false, [first.Id, second.Id, second.Id])), CancellationToken.None);
+        Assert.True(created.Success);
+        var wallet = Assert.Single((await new GetWalletsQueryHandler(db).Handle(new(), CancellationToken.None)).Data!);
+        Assert.False(wallet.TeacherScope.AllTeachers);
+        Assert.Equal(2, wallet.TeacherScope.TeacherIds!.Length);
+
+        var handler = new InitiateRechargeCommandHandler(db);
+        var outsider = await TestAppDbContextFactory.SeedUserAsync(db, "Other", "01000000105");
+        var denied = await handler.Handle(new(outsider.Id, 100, other.Id), CancellationToken.None);
+        Assert.False(denied.Success);
+        Assert.Empty(db.RechargeRequests);
+
+        var general = Wallet("01010000106", dailyLimit: 300);
+        db.Add(general);
+        await db.SaveChangesAsync();
+        var fallback = await handler.Handle(new(outsider.Id, 100, other.Id), CancellationToken.None);
+        Assert.Equal(general.PhoneNumber, fallback.Data!.WalletPhoneNumber);
+
+        foreach (var (teacher, phone) in new[] { (first, "01000000107"), (second, "01000000108") })
+        {
+            var student = await TestAppDbContextFactory.SeedUserAsync(db, "Student", phone);
+            var result = await handler.Handle(new(student.Id, 100, teacher.Id), CancellationToken.None);
+            Assert.Equal(wallet.PhoneNumber, result.Data!.WalletPhoneNumber);
+        }
+    }
+
+    [Fact]
+    public async Task Changing_scope_hides_the_old_number_but_preserves_proof_upload_and_legacy_edits()
+    {
+        await using var db = TestAppDbContextFactory.Create();
+        var student = await TestAppDbContextFactory.SeedUserAsync(db, "Student", "01000000111");
+        var teacher = await SeedRechargeTeacherAsync(db, "01100000112");
+        var other = await SeedRechargeTeacherAsync(db, "01100000113");
+        var wallet = Wallet("01010000114");
+        db.AddRange(wallet, PendingRequest(student, wallet, 100, teacher.Id));
+        await db.SaveChangesAsync();
+
+        var update = new UpdateWalletLimitsCommandHandler(db);
+        var settings = new WalletSettingsUpdate
+        {
+            Label = wallet.Label, DailyLimit = 1000, MonthlyLimit = 2000, SmsSenderFilters = []
+        };
+        Task<NaderGorge.Application.Common.ApiResponse> Save(WalletTeacherScope? scope) => update.Handle(
+            new(wallet.Id, settings with { TeacherScope = scope }), CancellationToken.None);
+        Assert.True((await Save(new(false, [other.Id]))).Success);
+        Assert.False((await Save(new(false, []))).Success);
+        Assert.False((await Save(new(false, [Guid.NewGuid()]))).Success);
+        Assert.True((await Save(null)).Success);
+        db.ChangeTracker.Clear();
+        var history = new GetMyRechargeRequestsQueryHandler(db);
+        var request = Assert.Single((await history.Handle(new(student.Id), CancellationToken.None)).Data!);
+        Assert.True(request.ProofOnly);
+        Assert.Empty(request.WalletPhoneNumber);
+        Assert.DoesNotContain(wallet.PhoneNumber, request.WalletLabel);
+        Assert.True((await Save(new(true, []))).Success);
+        var restored = Assert.Single((await history.Handle(new(student.Id), CancellationToken.None)).Data!);
+        Assert.Equal(wallet.PhoneNumber, restored.WalletPhoneNumber);
+        Assert.False(restored.ProofOnly);
     }
 
     private static DigitalWallet Wallet(string phoneNumber, decimal dailyLimit = 10_000m) => new()
