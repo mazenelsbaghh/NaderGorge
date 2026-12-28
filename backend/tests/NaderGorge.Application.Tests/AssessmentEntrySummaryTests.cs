@@ -72,9 +72,14 @@ public sealed class AssessmentEntrySummaryTests
     }
 
     [Theory]
-    [InlineData(80, true)]
-    [InlineData(81, false)]
-    public async Task ConfiguredRandomExamKeepsAllEssaysAndDrawsTheExactScoredChoiceCount(int totalScore, bool valid)
+    [InlineData("30", 55, 20, 2, 80, true)]
+    [InlineData("30", 55, 20, 2, 81, false)]
+    [InlineData("30", 48, 29, 1, 50, false)]
+    [InlineData("30:20", 48, 29, 1, 50, true)]
+    [InlineData("30:20", 48, 19, 1, 50, false)]
+    [InlineData("30:20", 29, 29, 1, 50, false)]
+    public async Task ConfiguredMixPreservesQuestionCountsAndScoreAcrossResumeAndSwap(
+        string setting, int choices, int written, int choicePoints, int totalScore, bool valid)
     {
         await using var db = TestAppDbContextFactory.Create();
         var userId = await SeedAuthorizedUser(db);
@@ -84,19 +89,19 @@ public sealed class AssessmentEntrySummaryTests
             IsRandomized = true,
             DisplayQuestionCount = 50,
             TotalScore = totalScore,
-            ExamQuestions = Enumerable.Range(1, 75).Select(order => new ExamQuestion
+            ExamQuestions = Enumerable.Range(1, choices + written).Select(order => new ExamQuestion
             {
                 Order = order,
-                Points = order <= 55 ? 2 : 1,
+                Points = order <= choices ? choicePoints : 1,
                 Question = new QuestionBankItem
                 {
                     Text = $"Question {order}",
-                    Type = order <= 55 ? QuestionType.MCQ : QuestionType.Essay
+                    Type = order <= choices ? QuestionType.MCQ : QuestionType.Essay
                 }
             }).ToList()
         };
         db.Exams.Add(exam);
-        db.PlatformSettings.Add(new PlatformSetting { Key = ExamQuestionDraw.MultipleChoiceCountKey(exam.Id), Value = "30" });
+        db.PlatformSettings.Add(new PlatformSetting { Key = ExamQuestionDraw.MultipleChoiceCountKey(exam.Id), Value = setting });
         await db.SaveChangesAsync();
 
         var summary = await Handler(db).Handle(new(exam.Id, userId, AssessmentEntryKind.Exam), default);
@@ -112,11 +117,12 @@ public sealed class AssessmentEntrySummaryTests
 
         Assert.Equal(new AssessmentEntrySummary(50, new(20, 20), new(30, 30), new(0, 0)), summary.Data);
         var attempt = Assert.IsType<ActiveExamAttemptDto>(started.Data);
-        Assert.Equal(80, attempt.TotalScore);
-        Assert.All(attempt.Questions.Take(30), q => { Assert.Equal("MCQ", q.Type); Assert.Equal(2, q.Points); });
+        Assert.Equal(totalScore, attempt.TotalScore);
+        Assert.All(attempt.Questions.Take(30), q => { Assert.Equal("MCQ", q.Type); Assert.Equal(choicePoints, q.Points); });
         var essays = attempt.Questions.Skip(30).ToArray();
+        Assert.Equal(20, essays.Length);
         Assert.All(essays, q => { Assert.Equal("Essay", q.Type); Assert.Equal(1, q.Points); });
-        Assert.Equal(exam.ExamQuestions.Where(q => q.Question.Type == QuestionType.Essay)
+        Assert.Equal(exam.ExamQuestions.Where(q => q.Question.Type == QuestionType.Essay && essays.Any(e => e.Id == q.Id))
             .OrderBy(q => q.Order).Select(q => q.Id), essays.Select(q => q.Id));
         Assert.Equal(50, attempt.Questions.Select(q => q.Id).Distinct().Count());
 
@@ -126,12 +132,37 @@ public sealed class AssessmentEntrySummaryTests
 
         var swapper = new SwapQuestionCommandHandler(db);
         var essaySwap = await swapper.Handle(new(exam.Id, attempt.AttemptId, essays[0].Id, userId), default);
-        Assert.False(essaySwap.Success);
+        Assert.Equal(written > 20, essaySwap.Success);
+        if (essaySwap.Success)
+        {
+            Assert.Equal("Essay", essaySwap.Data!.Question.Type);
+            Assert.DoesNotContain(essaySwap.Data.Question.Id, attempt.Questions.Select(q => q.Id));
+        }
         var choiceSwap = await swapper.Handle(new(exam.Id, attempt.AttemptId, attempt.Questions[0].Id, userId), default);
         Assert.True(choiceSwap.Success, choiceSwap.Message);
         Assert.Equal("MCQ", choiceSwap.Data!.Question.Type);
-        Assert.Equal(2, choiceSwap.Data.Question.Points);
-        Assert.Equal(80, choiceSwap.Data.TotalScore);
+        Assert.Equal(choicePoints, choiceSwap.Data.Question.Points);
+        Assert.Equal(totalScore, choiceSwap.Data.TotalScore);
+    }
+
+    [Fact]
+    public void BothQuestionPoolsVaryBetweenDrawsAndUnequalEssayScoresBlockSampling()
+    {
+        var questions = Enumerable.Range(1, 77).Select(i => new ExamQuestion
+        {
+            Order = i, Points = 1,
+            Question = new QuestionBankItem { Type = i <= 48 ? QuestionType.MCQ : QuestionType.Essay }
+        }).ToArray();
+        var draw = new ExamQuestionDraw(true, 50, 50, ExamEssayGradingMode.Manual);
+        var pool = questions.Select(q => new ExamDrawQuestion(q.Question.Type, q.Points)).ToArray();
+        var mix = Assert.IsType<ExamQuestionMix>(draw.ResolveMix("30:20", pool));
+        var random = new Random(42);
+        var samples = Enumerable.Range(0, 20).SelectMany(_ => mix.Sample(questions, random)).Distinct().ToArray();
+        Assert.True(samples.Count(q => q.Question.Type == QuestionType.MCQ) > 30);
+        Assert.True(samples.Count(q => q.Question.Type == QuestionType.Essay) > 20);
+
+        pool[^1] = pool[^1] with { Points = 2 };
+        Assert.Null(draw.ResolveMix("30:20", pool));
     }
 
     private static async Task<Guid> SeedAuthorizedUser(AppDbContext db)

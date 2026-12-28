@@ -25,6 +25,7 @@ public class CreateInlineExamCommand : IRequest<ApiResponse<Guid>>
     public bool IsMandatory { get; set; } = true;
     public bool IsRandomized { get; set; } = false;
     public int? DisplayQuestionCount { get; set; }
+    public ExamQuestionMix? QuestionMix { get; set; }
     public ExamTargetDto Target { get; set; } = new();
     public List<InlineExamQuestionDto> Questions { get; set; } = new();
     public Guid? CurrentUserId { get; set; }
@@ -38,6 +39,10 @@ public class ExamTargetDto
 
 public class InlineExamQuestionDto
 {
+    internal ExamDrawQuestion DrawQuestion() => new(Type switch
+    {
+        "Essay" => QuestionType.Essay, "FindTheMistake" => QuestionType.FindTheMistake, _ => QuestionType.MCQ
+    }, Points);
     public string Text { get; set; } = string.Empty;
     public string Type { get; set; } = "MCQ"; // "MCQ", "Essay", or "FindTheMistake"
     public decimal Points { get; set; }
@@ -155,6 +160,14 @@ public class CreateInlineExamCommandHandler : IRequestHandler<CreateInlineExamCo
             CreatedByTeacherId = teacherId
         };
 
+        if (request.QuestionMix is { } mix)
+        {
+            var draw = new ExamQuestionDraw(exam.IsRandomized, exam.DisplayQuestionCount, exam.TotalScore, exam.EssayGradingMode);
+            var pool = request.Questions.Select(q => q.DrawQuestion()).ToArray();
+            if (draw.Validate(mix, pool, allowEmpty: true) is { } error) return ApiResponse<Guid>.Fail(error);
+            exam.IsActive = pool.Length > 0;
+            ExamQuestionDraw.SaveSetting(_db, exam.Id, null, mix);
+        }
         _db.Exams.Add(exam);
 
         // 3. Process Questions
@@ -304,6 +317,9 @@ public class AddQuestionsToExamCommandHandler : IRequestHandler<AddQuestionsToEx
             if (!canAccess) return ApiResponse<Guid>.Fail("Unauthorized access to this exam.");
         }
 
+        if (await ExamQuestionDraw.CheckPoolAsync(_db, exam.Id, ct,
+                added: request.Questions.Select(q => q.DrawQuestion())) is { } mixError)
+            return ApiResponse<Guid>.Fail(mixError);
         var teacherId = exam.CreatedByTeacherId;
         
         var subjectId = Guid.Empty;
@@ -487,6 +503,9 @@ public class DeleteExamQuestionCommandHandler : IRequestHandler<DeleteExamQuesti
         if (examQuestion == null)
             return ApiResponse<bool>.Fail("السؤال غير موجود في هذا الامتحان.");
 
+        if (!examQuestion.IsRetired && await ExamQuestionDraw.CheckPoolAsync(_db, request.ExamId, ct,
+                removeId: examQuestion.Id) is { } mixError)
+            return ApiResponse<bool>.Fail(mixError);
         var questionBankItem = examQuestion.Question;
 
         _db.ExamQuestions.Remove(examQuestion);
@@ -609,6 +628,9 @@ public class UpdateExamQuestionCommandHandler : IRequestHandler<UpdateExamQuesti
             return ApiResponse<bool>.Fail("سؤال البنك التابع غير موجود.");
 
         // Update ExamQuestion properties
+        if (!examQuestion.IsRetired && await ExamQuestionDraw.CheckPoolAsync(_db, request.ExamId, ct,
+                removeId: examQuestion.Id, added: [new(question.Type, request.Points)]) is { } mixError)
+            return ApiResponse<bool>.Fail(mixError);
         examQuestion.Points = request.Points;
 
         // Update QuestionBankItem properties

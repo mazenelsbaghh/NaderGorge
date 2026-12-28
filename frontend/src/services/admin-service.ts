@@ -1,4 +1,4 @@
-import type { AssessmentParentNotificationSettings } from './assessment-revision-service';
+import type { AssessmentParentNotificationSettings, ExamQuestionMix } from './assessment-revision-service';
 import apiClient from './api-client';
 import type { BunnyPlaybackMode } from '@/lib/bunny-playback-mode';
 import { getSurfaceName } from '@/packages/surface-runtime/config';
@@ -2187,6 +2187,7 @@ export const adminService = {
     durationMinutes?: number;
     timePerQuestionSeconds?: number;
     displayQuestionCount?: number;
+    questionMix?: ExamQuestionMix | null;
     target: { type: string; id: string };
     questions: {
       text: string;

@@ -266,17 +266,15 @@ public class StartExamAttemptCommandHandler : IRequestHandler<StartExamAttemptCo
                 ? null : await _db.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, ct);
             var draw = new ExamQuestionDraw(exam.IsRandomized, exam.DisplayQuestionCount, exam.TotalScore, exam.EssayGradingMode);
             var configuredCount = await draw.ReadMultipleChoiceCountAsync(_db, exam.Id, ct);
-            var multipleChoiceCount = configuredCount is null ? null : draw.ResolveMultipleChoiceCount(configuredCount,
+            var mix = configuredCount is null ? null : draw.ResolveMix(configuredCount,
                 exam.ExamQuestions.Select(q => new ExamDrawQuestion(q.Question.Type, q.Points)).ToArray());
-            if (configuredCount is not null && multipleChoiceCount is null)
+            if (configuredCount is not null && mix is null)
                 return ApiResponse<ActiveExamAttemptDto>.Fail(ExamQuestionDraw.InvalidMixMessage);
 
-            selectedQuestions = multipleChoiceCount is { } count
-                ? ExamQuestionDraw.Sample(exam.ExamQuestions, count, random)
-                : DrawDefaultQuestions(exam, random);
+            selectedQuestions = mix?.Sample(exam.ExamQuestions, random) ?? DrawDefaultQuestions(exam, random);
             var snapshot = AssessmentDefinitionSnapshot.FromExam(exam, selectedQuestions) with
             {
-                HasFixedQuestionMix = multipleChoiceCount.HasValue
+                HasFixedQuestionMix = mix is not null
             };
 
             // Create a fresh attempt

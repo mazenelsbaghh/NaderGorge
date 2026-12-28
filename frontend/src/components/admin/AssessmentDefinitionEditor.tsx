@@ -1,6 +1,7 @@
 'use client';
 
 import { ExamSingleAttemptSwitch } from '@/components/admin/ExamSingleAttemptSwitch';
+import { ExamQuestionMixFields } from './ExamQuestionMixFields';
 
 import { AssessmentVisibilitySettings } from './AssessmentVisibilitySettings';
 import { useEffect, useLayoutEffect, useState } from 'react';
@@ -180,9 +181,15 @@ function AssessmentEditor({ id, kind, surface = 'admin', initialQuestionId, draf
             <label className="space-y-2"><span>درجة النجاح</span><input type="number" min="0" step="0.01" className="admin-input w-full" value={definition.passingScore ?? 0} onChange={event => updateDefinition({ passingScore: Number(event.target.value) })} /></label>
             <label className="space-y-2"><span>المدة بالدقائق، اتركها فارغة بدون مؤقت</span><input type="number" min="1" className="admin-input w-full" value={definition.durationMinutes ?? ''} onChange={event => updateDefinition({ durationMinutes: event.target.value ? Number(event.target.value) : null })} /></label>
             {kind === 'exam' && <>
-              <label className="space-y-2"><span>عدد الأسئلة المعروضة، فارغ لعرض الكل</span><input type="number" min="1" max={definition.questions.length} className="admin-input w-full" value={definition.displayQuestionCount ?? ''} onChange={event => updateDefinition({ displayQuestionCount: event.target.value ? Number(event.target.value) : null })} /></label>
+              <label className="space-y-2"><span>{definition.questionMix ? 'إجمالي الأسئلة المعروضة' : 'عدد الأسئلة المعروضة، فارغ لعرض الكل'}</span><input type="number" min="1" max={definition.questions.length} disabled={!!definition.questionMix} className="admin-input w-full" value={definition.displayQuestionCount ?? ''} onChange={event => updateDefinition({ displayQuestionCount: event.target.value ? Number(event.target.value) : null })} /></label>
             </>}
           </div>
+          {kind === 'exam' && <ExamQuestionMixFields mix={definition.questionMix} questions={definition.questions}
+            disabled={busy} onChange={mix => updateDefinition({
+              questionMix: mix,
+              ...(mix ? { isRandomized: true, displayQuestionCount: mix.multipleChoice + mix.essay }
+                : { displayQuestionCount: definition.displayQuestionCount || null }),
+            })} />}
           <ExamEssayGradingSettings mode={definition.essayGradingMode ?? (kind === 'homework' ? 'AutomaticFullCredit' : 'Automatic')}
             onChange={essayGradingMode => updateDefinition({ essayGradingMode, ...(kind === 'homework' ? { homeworkGradingVersion: 1 } : {}) })} disabled={busy}
             showPendingResults={definition.showResultsWhileEssayPending ?? false}
@@ -196,7 +203,7 @@ function AssessmentEditor({ id, kind, surface = 'admin', initialQuestionId, draf
           <div className="flex flex-wrap gap-6">
             <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={definition.isActive} onChange={event => updateDefinition({ isActive: event.target.checked })} />متاح للطلاب</label>
             <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={definition.isMandatory} onChange={event => updateDefinition({ isMandatory: event.target.checked })} />{label} إلزامي</label>
-            <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={definition.isRandomized} onChange={event => updateDefinition({ isRandomized: event.target.checked })} />ترتيب عشوائي للأسئلة</label>
+            <label className="flex min-h-11 items-center gap-2"><input type="checkbox" disabled={!!definition.questionMix} checked={definition.isRandomized} onChange={event => updateDefinition({ isRandomized: event.target.checked })} />ترتيب عشوائي للأسئلة</label>
           </div>
         </fieldset>
         <AssessmentParentNotificationEditor kind={kind} settings={definition.parentNotification ?? disabledParentNotification} onChange={parentNotification => updateDefinition({ parentNotification })} disabled={busy} />

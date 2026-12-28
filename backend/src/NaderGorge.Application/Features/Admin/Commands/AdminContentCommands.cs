@@ -7,6 +7,7 @@ using NaderGorge.Domain.Entities;
 using NaderGorge.Domain.Enums;
 using NaderGorge.Domain.Interfaces;
 using NaderGorge.Application.Features.Admin.VideoTypes;
+using NaderGorge.Application.Features.Assessments;
 using NaderGorge.Application.Interfaces;
 
 namespace NaderGorge.Application.Features.Admin.Commands;
@@ -1945,6 +1946,8 @@ public class SetExamActiveStatusCommandHandler : IRequestHandler<SetExamActiveSt
         if (exam == null) return ApiResponse.Fail("Exam not found");
         if (request.CurrentUserId.HasValue && !await _auth.CanAccessExamAsync(request.CurrentUserId.Value, request.ExamId, ct))
             return ApiResponse.Fail("Unauthorized access to this exam.");
+        if (request.IsActive && await ExamQuestionDraw.CheckPoolAsync(_db, exam.Id, ct, activating: true) is { } error)
+            return ApiResponse.Fail(error);
         exam.IsActive = request.IsActive;
         exam.UpdatedAt = DateTime.UtcNow;
         await _db.SaveChangesAsync(ct);

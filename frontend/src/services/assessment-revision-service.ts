@@ -19,7 +19,9 @@ export interface RevisionQuestion {
   baseText: string | null; mistakeStartIndex: number | null; mistakeEndIndex: number | null;
   options: RevisionOption[]; correctAnswerKey: string | null;
 }
+export interface ExamQuestionMix { multipleChoice: number; essay: number }
 export interface AssessmentDefinition {
+  questionMix?: ExamQuestionMix | null;
   schemaVersion: number; kind: AssessmentKind; assessmentId: string; title: string; description: string | null;
   totalScore: number; passingScore: number | null; durationMinutes: number | null;
   isMandatory: boolean; isRandomized: boolean; isActive: boolean; displayQuestionCount: number | null;

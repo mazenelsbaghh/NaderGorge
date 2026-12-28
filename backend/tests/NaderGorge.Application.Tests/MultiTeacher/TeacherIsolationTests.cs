@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using NaderGorge.Application.Features.Assessments;
 using NaderGorge.Application.Features.Admin.Commands;
+using NaderGorge.Application.Features.Admin.Queries;
 using NaderGorge.Application.Features.Teacher;
 using NaderGorge.Application.Services;
 using NaderGorge.Domain.Entities;
@@ -189,6 +190,60 @@ public class TeacherIsolationTests
         };
         var resultA = await handler.Handle(cmdA, CancellationToken.None);
         Assert.True(resultA.Success);
+    }
+
+    [Fact]
+    public async Task TeacherCanSetChangeAndRemoveQuestionMixButCannotOpenAnIncompleteDraw()
+    {
+        await using var db = TestAppDbContextFactory.Create();
+        var (owner, profile) = await OnboardTeacherAsync(db, "Teacher", "01011111111");
+        var package = new Package { Name = "Course", Teacher = profile, Subject = new Subject { Name = "History" } };
+        var lesson = new Lesson { Title = "Lesson", ContentSection = new ContentSection
+            { Title = "Unit", Term = new Term { Title = "Term", Package = package } } };
+        db.Lessons.Add(lesson);
+        await db.SaveChangesAsync();
+        var auth = new TeacherAuthorizationService(db);
+        var created = await new CreateInlineExamCommandHandler(db, auth).Handle(new()
+        {
+            CurrentUserId = owner.Id, Target = new() { Type = "Lesson", Id = lesson.Id }, Title = "Mix",
+            IsRandomized = true, DisplayQuestionCount = 2, TotalScore = 2, QuestionMix = new(1, 1)
+        }, default);
+        Assert.True(created.Success, created.Message);
+        var target = new AssessmentTarget(AssessmentKind.Exam, created.Data, Guid.Empty, owner.Id);
+        var toggle = new SetExamActiveStatusCommandHandler(db, auth);
+        var blocked = await toggle.Handle(new(created.Data, true, owner.Id), default);
+        Assert.False(blocked.Success);
+        var added = await new AddQuestionsToExamCommandHandler(db, auth).Handle(new()
+        {
+            CurrentUserId = owner.Id, ExamId = created.Data,
+            Questions = [
+                new() { Type = "MCQ", Text = "Choice", Points = 1, Order = 1,
+                    Options = [new() { Text = "A", IsCorrect = true }, new() { Text = "B" }] },
+                new() { Type = "Essay", Text = "Written A", Points = 1, Order = 2 },
+                new() { Type = "Essay", Text = "Written B", Points = 1, Order = 3 }
+            ]
+        }, default);
+        Assert.True(added.Success, added.Message);
+        db.ChangeTracker.Clear();
+        var opened = await toggle.Handle(new(created.Data, true, owner.Id), default);
+        Assert.True(opened.Success, opened.Message);
+        var handler = new AssessmentRevisionCommandHandler(db, auth);
+        var editor = await handler.Handle(new GetAssessmentEditorQuery(target), default);
+        Assert.True(editor.Success, editor.Message);
+        var definition = editor.Data!.Definition;
+        Assert.Equal(new ExamQuestionMix(1, 1), definition.QuestionMix);
+        foreach (var mix in new ExamQuestionMix?[] { new(0, 2), null })
+        {
+            var next = definition with { QuestionMix = mix };
+            var preview = await handler.Handle(new PreviewAssessmentRevisionQuery(target, next, new()), default);
+            Assert.True(preview.Success, preview.Message);
+            var saved = await handler.Handle(new SaveAssessmentRevisionCommand(target, next, new(),
+                preview.Data!.RevisionToken, Guid.NewGuid()), default);
+            Assert.True(saved.Success, saved.Message);
+            db.ChangeTracker.Clear();
+            definition = (await handler.Handle(new GetAssessmentEditorQuery(target), default)).Data!.Definition;
+            Assert.Equal(mix, definition.QuestionMix);
+        }
     }
 
     // A delegated teacher could edit homework but could not create the lesson exam without a personal teacher profile.

@@ -131,6 +131,11 @@ public class AssessmentRevisionCommandHandler(IAppDbContext db, TeacherAuthoriza
             try { AssessmentDefinitionWriter.ApplyExam(workspace.Exam, authoredDefinition,
                 new(workspace.Exam.CreatedByTeacherId, subjectId ?? Guid.Empty)); }
             catch (ArgumentException error) { return ApiResponse<AssessmentEditorDto>.Fail(error.Message); }
+            if (originalDefinition.QuestionMix != authoredDefinition.QuestionMix)
+            {
+                ExamQuestionDraw.SaveSetting(db, workspace.Exam.Id, workspace.DrawSetting, authoredDefinition.QuestionMix);
+                workspace = workspace with { Mix = authoredDefinition.QuestionMix };
+            }
         }
         else
         {
@@ -244,11 +249,13 @@ public class AssessmentRevisionCommandHandler(IAppDbContext db, TeacherAuthoriza
             var exam = await db.Exams.Include(e => e.ExamQuestions).ThenInclude(q => q.Question).ThenInclude(q => q.Options)
                 .SingleOrDefaultAsync(e => e.Id == target.AssessmentId, ct);
             if (exam is null) return null;
-            if (IsFutureEssayPolicyChange(AssessmentDefinitionSnapshot.FromExam(exam), proposed, policy)
+            var setting = await ExamQuestionDraw.SettingAsync(db, exam.Id, ct);
+            var mix = ReadMix(exam, setting);
+            if (IsFutureEssayPolicyChange(AssessmentDefinitionSnapshot.FromExam(exam) with { QuestionMix = mix }, proposed, policy)
                 && !await db.StudentExamAttempts.AnyAsync(a => a.ExamId == exam.Id && a.DefinitionSnapshotJson == null, ct))
             {
                 var preservedCount = await db.StudentExamAttempts.CountAsync(a => a.ExamId == exam.Id, ct);
-                return new(exam, null, [], [], new([], []), preservedCount);
+                return new(exam, null, [], [], new([], []), preservedCount, setting, mix);
             }
             var attempts = await db.StudentExamAttempts.Include(a => a.Answers)
                 .Where(a => a.ExamId == exam.Id).OrderBy(a => a.Id).ToListAsync(ct);
@@ -260,7 +267,7 @@ public class AssessmentRevisionCommandHandler(IAppDbContext db, TeacherAuthoriza
                 && ((a.Action == "AssessmentManuallyGraded" && attemptIds.Contains(a.EntityId.Value))
                     || (a.Action == "EssayManuallyGraded" && essayIds.Contains(a.EntityId.Value))))
                 .Select(a => a.EntityId!.Value).Distinct().ToListAsync(ct);
-            return new(exam, null, attempts, [], new(essays, manual.ToHashSet()));
+            return new(exam, null, attempts, [], new(essays, manual.ToHashSet()), DrawSetting: setting, Mix: mix);
         }
         var homework = await db.Homeworks.Include(h => h.Questions).SingleOrDefaultAsync(h => h.Id == target.AssessmentId, ct);
         if (homework is null) return null;
@@ -277,6 +284,9 @@ public class AssessmentRevisionCommandHandler(IAppDbContext db, TeacherAuthoriza
         && EssayCreditPolicy.IsAutomatic(proposed.EssayGradingMode)
         && Hash((current with { EssayGradingMode = proposed.EssayGradingMode }).ToJson()) == Hash(proposed.ToJson());
 
+    private static ExamQuestionMix? ReadMix(Exam exam, PlatformSetting? setting) =>
+        ExamQuestionMix.Parse(setting?.Value, exam.ExamQuestions.Count(q => !q.IsRetired && q.Question.Type == QuestionType.Essay));
+
     private async Task<AssessmentEditorDto?> LoadEditor(AssessmentTarget target, CancellationToken ct)
     {
         if (target.Kind == AssessmentKind.Exam)
@@ -288,7 +298,8 @@ public class AssessmentRevisionCommandHandler(IAppDbContext db, TeacherAuthoriza
             var attemptCount = await db.StudentExamAttempts.CountAsync(a => a.ExamId == exam.Id, ct);
             // A save token is intentionally issued only by PreviewAssessmentRevisionQuery,
             // which snapshots all attempt evidence needed to detect stale revisions.
-            return new(AssessmentDefinitionSnapshot.FromExam(exam), attemptCount, string.Empty);
+            var mix = ReadMix(exam, await ExamQuestionDraw.SettingAsync(db, exam.Id, ct));
+            return new(AssessmentDefinitionSnapshot.FromExam(exam) with { QuestionMix = mix }, attemptCount, string.Empty);
         }
 
         var homework = await db.Homeworks.AsNoTracking().Include(h => h.Questions)
@@ -350,10 +361,10 @@ public class AssessmentRevisionCommandHandler(IAppDbContext db, TeacherAuthoriza
 
     private sealed record RevisionWorkspace(Exam? Exam, HomeworkEntity? Homework,
         List<StudentExamAttempt> Attempts, List<HomeworkSubmission> Submissions, GradingEvidence Evidence,
-        int? PreservedAttemptCount = null)
+        int? PreservedAttemptCount = null, PlatformSetting? DrawSetting = null, ExamQuestionMix? Mix = null)
     {
         public AssessmentDefinitionSnapshot Definition() => Exam is not null
-            ? AssessmentDefinitionSnapshot.FromExam(Exam) : AssessmentDefinitionSnapshot.FromHomework(Homework!);
+            ? AssessmentDefinitionSnapshot.FromExam(Exam) with { QuestionMix = Mix } : AssessmentDefinitionSnapshot.FromHomework(Homework!);
 
         public AssessmentEditorDto Editor()
         {

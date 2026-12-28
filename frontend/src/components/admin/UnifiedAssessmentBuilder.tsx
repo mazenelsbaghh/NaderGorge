@@ -16,7 +16,8 @@ import {
 } from '@/lib/homework-coming-soon';
 import { getApiErrorSummary } from '@/lib/api-errors';
 import { AssessmentParentNotificationEditor } from './AssessmentParentNotificationEditor';
-import { disabledParentNotification } from '@/services/assessment-revision-service';
+import { disabledParentNotification, type ExamQuestionMix } from '@/services/assessment-revision-service';
+import { ExamQuestionMixFields } from './ExamQuestionMixFields';
 import { ExamEssayGradingSettings, type ExamEssayGradingMode } from './ExamEssayGradingSettings';
 
 interface UnifiedAssessmentBuilderProps {
@@ -47,6 +48,8 @@ export function UnifiedAssessmentBuilder({
   const [passingScore, setPassingScore] = useState(50);
   const [durationMinutes, setDurationMinutes] = useState<number | undefined>();
   const [displayQuestionCount, setDisplayQuestionCount] = useState<number | undefined>();
+  const [questionMix, setQuestionMix] = useState<ExamQuestionMix | null>(null);
+  const questionCount = questionMix ? questionMix.multipleChoice + questionMix.essay : displayQuestionCount;
   const [targetType, setTargetType] = useState<'Lesson' | 'Video'>(forceTargetType || 'Lesson');
   const [targetVideoId, setTargetVideoId] = useState(videos.length > 0 ? videos[0].id : '');
   
@@ -81,6 +84,15 @@ export function UnifiedAssessmentBuilder({
       return false;
     }
 
+    if (isExam && questionMix && (!questionCount || questionCount > 500 ||
+      !Object.values(questionMix).every(n => Number.isInteger(n) && n >= 0))) {
+      toast.error('اكتب أعدادًا صحيحة بمجموع من ١ إلى ٥٠٠ سؤال.');
+      return false;
+    }
+    if (isExam && questionMix && essayGradingMode === 'ModelAnswerOnly') {
+      toast.error('اختر طريقة تصحيح تمنح درجات للمقالي أو أوقف توزيع الأسئلة حسب النوع.');
+      return false;
+    }
     if (totalScore <= 0) {
       toast.error('الدرجة النهائية يجب أن تكون أكبر من صفر');
       return false;
@@ -127,7 +139,8 @@ export function UnifiedAssessmentBuilder({
           passingScore,
           isMandatory,
           isRandomized,
-          displayQuestionCount: displayQuestionCount ? Number(displayQuestionCount) : undefined,
+          displayQuestionCount: questionCount || undefined,
+          questionMix,
           durationMinutes: durationMinutes ? Number(durationMinutes) : undefined,
           targetVideoId: targetType === 'Video' ? targetVideoId : undefined,
           lessonId: targetType === 'Lesson' ? lessonId : undefined, // Assuming adminService uses target object or sends this
@@ -230,7 +243,8 @@ export function UnifiedAssessmentBuilder({
 
                   <NumberField
                     minValue={0}
-                    value={displayQuestionCount}
+                    isDisabled={!!questionMix}
+                    value={questionCount}
                     onChange={setDisplayQuestionCount}
                   >
                     <NumberField.Label className="text-sm font-bold text-[var(--admin-muted)] text-right block w-full mb-2" dir="auto">عدد الأسئلة المعروضة للطالب (اختياري)</NumberField.Label>
@@ -242,7 +256,7 @@ export function UnifiedAssessmentBuilder({
                       />
                       <NumberField.IncrementButton className="shrink-0" />
                     </NumberField.Group>
-                    <p className="text-xs text-[var(--admin-muted)]">صفر يعني عرض كل الأسئلة.</p>
+                    <p className="text-xs text-[var(--admin-muted)]">{questionMix ? 'مجموع الاختياري والمقالي' : 'صفر يعني عرض كل الأسئلة.'}</p>
                   </NumberField>
                 </div>
               )}
@@ -291,7 +305,7 @@ export function UnifiedAssessmentBuilder({
               </div>
 
               <div className="flex items-center">
-                <Checkbox isSelected={isRandomized} onChange={setIsRandomized}>
+                <Checkbox isSelected={isRandomized} isDisabled={!!questionMix} onChange={setIsRandomized}>
                   <Checkbox.Control>
                     <Checkbox.Indicator />
                   </Checkbox.Control>
@@ -301,6 +315,10 @@ export function UnifiedAssessmentBuilder({
                 </Checkbox>
               </div>
 
+              {isExam && <ExamQuestionMixFields mix={questionMix} disabled={saving} onChange={mix => {
+                setQuestionMix(mix);
+                if (mix) setIsRandomized(true);
+              }} />}
               <ExamEssayGradingSettings mode={essayGradingMode} onChange={setEssayGradingMode} disabled={saving}
                 showPendingResults={showResultsWhileEssayPending} onPendingResultsChange={setShowResultsWhileEssayPending} />
 

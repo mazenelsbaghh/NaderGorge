@@ -82,11 +82,11 @@ public sealed class GetAssessmentEntrySummaryQueryHandler(
         IQueryable<ExamQuestion> questions, ExamQuestionDraw draw, string configuredCount, CancellationToken ct)
     {
         var pool = await questions.Select(question => new ExamDrawQuestion(question.Question.Type, question.Points)).ToListAsync(ct);
-        if (draw.ResolveMultipleChoiceCount(configuredCount, pool) is not { } choices)
+        if (draw.ResolveMix(configuredCount, pool) is not { } mix)
             return null;
 
-        var essays = pool.Count(question => question.Type == QuestionType.Essay);
-        return new(choices + essays, new(essays, essays), new(choices, choices), new(0, 0));
+        return new(mix.MultipleChoice + mix.Essay, new(mix.Essay, mix.Essay),
+            new(mix.MultipleChoice, mix.MultipleChoice), new(0, 0));
     }
 
     private async Task<AssessmentEntrySummary?> GetHomeworkSummary(Guid homeworkId, Guid userId, CancellationToken ct)

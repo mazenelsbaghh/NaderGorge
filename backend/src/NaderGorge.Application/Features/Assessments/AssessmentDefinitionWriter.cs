@@ -78,6 +78,14 @@ public static class AssessmentDefinitionWriter
         if (definition.ParentNotification is null) throw new ArgumentException("راجع إعدادات رسالة ولي الأمر.");
         if (definition.SchemaVersion != 1 || definition.Kind != kind || definition.AssessmentId != assessmentId)
             throw new ArgumentException("تعريف الواجب أو الامتحان لا يطابق العنصر المطلوب.");
+        if (definition.QuestionMix is { } mix)
+        {
+            if (kind != "exam") throw new ArgumentException("توزيع السحب متاح للامتحانات فقط.");
+            var draw = new ExamQuestionDraw(definition.IsRandomized, definition.DisplayQuestionCount,
+                definition.TotalScore, definition.EssayGradingMode);
+            var pool = definition.Questions.Select(q => new ExamDrawQuestion((QuestionType)q.Type, q.Points)).ToArray();
+            if (draw.Validate(mix, pool) is { } error) throw new ArgumentException(error);
+        }
         if (string.IsNullOrWhiteSpace(definition.Title) || definition.Title.Length > 255
             || definition.TotalScore < 0 || definition.TotalScore > 9999999999999999.99m
             || definition.TotalScore != decimal.Round(definition.TotalScore, 2)

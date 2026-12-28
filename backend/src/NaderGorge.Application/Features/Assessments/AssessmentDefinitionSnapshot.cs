@@ -30,6 +30,8 @@ public sealed record AssessmentDefinitionSnapshot(
     public bool UsesAssignedQuestionPoints { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool HasFixedQuestionMix { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ExamQuestionMix? QuestionMix { get; init; }
     public ExamEssayGradingMode EssayGradingMode { get; init; }
     public bool ShowResultsWhileEssayPending { get; init; }
     public bool SingleAttemptOnly { get; init; }
