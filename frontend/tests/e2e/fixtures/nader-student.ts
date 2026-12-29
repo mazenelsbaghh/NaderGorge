@@ -216,6 +216,10 @@ const grades = [
 ];
 
 const mistakes = {
+  terms: [
+    { termId: uuid(701), termTitle: 'الترم الأول', packageId: ids.modern, packageName: packages[0].name },
+    { termId: uuid(703), termTitle: 'الترم الثاني', packageId: ids.modern, packageName: packages[0].name },
+  ],
   totalExamMistakes: 2,
   examsWithMistakes: 1,
   weakHomeworkCount: 1,
@@ -499,8 +503,13 @@ export async function mockStudentApi(
       });
     if (path === '/student/grades')
       return json(route, { items: only && !empty ? grades : [], totalCount: only && !empty ? grades.length : 0, page: 1, pageSize: 20 });
-    if (path === '/student/mistakes')
-      return json(route, only && !empty ? mistakes : { examMistakes: [], homeworkWeaknesses: [], examsWithMistakes: 0 });
+    if (path === '/student/mistakes') {
+      if (!only || empty) return json(route, { examMistakes: [], homeworkWeaknesses: [], examsWithMistakes: 0 });
+      const term = url.searchParams.get('termId');
+      if (term === uuid(703)) return json(route, { ...mistakes, terms: [], examMistakes: [], homeworkMistakes: [], homeworkWeaknesses: [], totalExamMistakes: 0, totalHomeworkMistakes: 0, examsWithMistakes: 0, weakHomeworkCount: 0 });
+      if (term === uuid(701)) return json(route, { ...mistakes, terms: [], hasMore: url.searchParams.get('skip') === '0' });
+      return json(route, mistakes);
+    }
     if (path.endsWith('/entry-summary')) return json(route, entry);
     if (path === `/exams/${uuid(802)}/latest-result`) return json(route, examResult);
     if (path.endsWith('/latest-result') || path === `/homework/${uuid(503)}/result`)

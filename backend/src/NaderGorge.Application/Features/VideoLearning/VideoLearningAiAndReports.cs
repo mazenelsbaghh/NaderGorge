@@ -83,10 +83,12 @@ public sealed partial class VideoLearningService
             activities = document.Activities.Select(a => new { a.Id, a.Title, a.Concept, a.Seconds }) };
     }
 
-    public async Task<object> ReviewAsync(Guid actor, CancellationToken ct, Guid? teacherId = null)
+    public async Task<object> ReviewAsync(Guid actor, CancellationToken ct, Guid? teacherId = null, Guid? termId = null)
     {
         var rows = await db.VideoLearningEntries.AsNoTracking().Where(e => e.StudentId == actor &&
             e.SourceRevision == e.LessonVideo.SourceRevision && e.LessonVideo.IsActive &&
+            (termId == null || (e.LessonVideo.Lesson.ContentSection.TermId == termId &&
+                !e.LessonVideo.Lesson.ContentSection.Term.IsSystemContainer)) &&
             (teacherId == null || e.LessonVideo.Lesson.ContentSection.Term.Package.TeacherId == teacherId) &&
             (e.Kind == "understanding" || ((e.Kind == "answer" || e.Kind == "mastery") &&
                 db.VideoLearningConfigurations.Any(c => c.LessonVideoId == e.LessonVideoId && c.Version == e.ConfigurationVersion))))

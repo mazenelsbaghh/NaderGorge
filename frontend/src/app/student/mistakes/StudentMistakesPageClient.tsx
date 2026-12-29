@@ -1,63 +1,52 @@
 "use client";
 
+import { MistakePracticeButton } from "@/components/mistakes/MistakePracticeButton";
 import { LearningReviewList } from "@/components/video-learning/LearningReviewList";
-import { useEffect, useState } from "react";
+import { MistakeTermFilter, useStudentMistakes } from "@/components/mistakes/MistakeTermFilter";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, ArrowUpLeft, BookX, Bug, ChevronLeft, ShieldCheck } from "lucide-react";
 
 import { HomeworkMistakes } from "@/components/homework/HomeworkMistakes";
 import { sanitizeRichHtml } from "@/lib/sanitize-html";
-import { studentService, type StudentMistakesDto } from "@/services/student-service";
+import type { StudentMistakesDto } from "@/services/student-service";
 
 export default function StudentMistakesPageClient() {
-  const router = useRouter();
-  const [data, setData] = useState<StudentMistakesDto | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [page, setPage] = useState(0);
-  const [retry, setRetry] = useState(0);
-  const [loadError, setLoadError] = useState(false);
-
-  useEffect(() => {
-    let active = true;
-    setLoading(true);
-    setLoadError(false);
-    studentService.getMistakes(page * 10)
-      .then(response => { if (active) setData(response); })
-      .catch(() => { if (active) setLoadError(true); })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
-  }, [page, retry]);
-
-  if (loading) {
-    return (
-      <div className="space-y-6">
-        <div className="h-52 animate-pulse rounded-2xl bg-[var(--admin-card-strong)]" />
-        <div className="grid gap-4 lg:grid-cols-2">
-          <div className="h-80 animate-pulse rounded-2xl bg-[var(--admin-card-strong)]" />
-          <div className="h-80 animate-pulse rounded-2xl bg-[var(--admin-card-strong)]" />
-        </div>
-      </div>
-    );
-  }
-
-  if (loadError) return <div role="alert" className="space-y-3 p-6">
-    <p>تعذر تحميل أخطائك. بياناتك محفوظة، حاول مرة أخرى.</p>
-    <button type="button" className="min-h-11 font-bold underline" onClick={() => setRetry(count => count + 1)}>إعادة المحاولة</button>
-  </div>;
-
-  const mistakes = data ?? {
-    totalExamMistakes: 0,
-    examsWithMistakes: 0,
-    weakHomeworkCount: 0,
-    examMistakes: [],
-    homeworkWeaknesses: [],
-    totalHomeworkMistakes: 0,
-    homeworkMistakes: [],
-    hasMore: false,
-  };
-
+  const { data, error, refetch, termId, filter, page, setPage } = useStudentMistakes();
   return (
     <div className="space-y-6">
+      <MistakeTermFilter
+        {...filter}
+        className="flex min-w-0 flex-wrap items-center gap-3 text-lg text-[var(--admin-text)]"
+        selectClassName="min-h-12 w-full min-w-0 rounded-xl border border-[var(--admin-border)] bg-[var(--admin-card)] px-3 text-base font-bold focus-visible:outline-[var(--admin-primary)] sm:w-auto sm:max-w-full"
+      />
+      {data && (data.totalExamMistakes > 0 || data.totalHomeworkMistakes > 0) && (
+        <MistakePracticeButton key={termId} {...filter} />
+      )}
+      {data ? (
+        <MistakeResults mistakes={data} termId={termId} page={page} setPage={setPage} />
+      ) : error ? (
+        <div role="alert" className="space-y-3 p-6">
+          <p>تعذر تحميل أخطائك. بياناتك محفوظة، حاول مرة أخرى.</p>
+          <button type="button" className="min-h-11 font-bold underline" onClick={() => void refetch()}>إعادة المحاولة</button>
+        </div>
+      ) : (
+        <div role="status" className="h-52 animate-pulse rounded-2xl bg-[var(--admin-card-strong)]">
+          <span className="sr-only">جارٍ تحميل أخطائك</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function MistakeResults({ mistakes, termId, page, setPage }: {
+  mistakes: StudentMistakesDto;
+  termId: string;
+  page: number;
+  setPage: (page: number) => void;
+}) {
+  const router = useRouter();
+  return (
+    <>
       <section className="rounded-2xl border border-[var(--admin-border)] bg-[var(--admin-card)] p-6 shadow-sm sm:p-8">
         <div className="grid gap-6 lg:grid-cols-[1.15fr_0.85fr]">
           <div>
@@ -90,14 +79,16 @@ export default function StudentMistakesPageClient() {
         </div>
       </section>
 
-      <nav aria-label="صفحات الأخطاء" className="flex items-center justify-between gap-3">
-        <button type="button" disabled={page === 0} onClick={() => setPage(index => index - 1)} className="min-h-11 px-4 font-bold disabled:opacity-40">السابق</button>
-        <span>صفحة {page + 1}</span>
-        <button type="button" disabled={!mistakes.hasMore} onClick={() => setPage(index => index + 1)} className="min-h-11 px-4 font-bold disabled:opacity-40">التالي</button>
-      </nav>
-      <LearningReviewList />
+      {(page > 1 || mistakes.hasMore) && <nav aria-label="صفحات الأخطاء" className="flex items-center justify-between gap-3">
+        <button type="button" disabled={page === 1} onClick={() => setPage(page - 1)} className="min-h-11 px-4 font-bold disabled:opacity-40">السابق</button>
+        <span>صفحة {page}</span>
+        <button type="button" disabled={!mistakes.hasMore} onClick={() => setPage(page + 1)} className="min-h-11 px-4 font-bold disabled:opacity-40">التالي</button>
+      </nav>}
+      {page === 1 && <LearningReviewList key={termId} termId={termId || undefined} />}
 
-      <HomeworkMistakes groups={mistakes.homeworkMistakes ?? []} total={mistakes.totalHomeworkMistakes ?? 0} />
+      {(page === 1 || mistakes.homeworkMistakes?.length > 0) && (
+        <HomeworkMistakes groups={mistakes.homeworkMistakes ?? []} total={mistakes.totalHomeworkMistakes ?? 0} />
+      )}
 
       <div className="grid gap-6 xl:grid-cols-[1.3fr_0.7fr]">
         <section className="rounded-2xl border border-[var(--admin-border)] bg-[var(--admin-card)]/90 p-6 shadow-sm sm:p-8">
@@ -111,8 +102,8 @@ export default function StudentMistakesPageClient() {
           {mistakes.examMistakes.length === 0 ? (
             <EmptyState
               icon={<ShieldCheck className="h-8 w-8" />}
-              title="مفيش أخطاء امتحانات لسه"
-              description="لما تغلط في أسئلة الامتحانات، هتتجمع هنا عشان تراجعها بعدين."
+              title={page > 1 ? "مفيش أخطاء امتحانات في الصفحة دي" : "مفيش أخطاء امتحانات لسه"}
+              description={page > 1 ? "ارجع للصفحات السابقة لمراجعة الامتحانات." : "لما تغلط في أسئلة الامتحانات، هتتجمع هنا عشان تراجعها بعدين."}
             />
           ) : (
             <div className="mt-6 space-y-5">
@@ -200,8 +191,8 @@ export default function StudentMistakesPageClient() {
           {mistakes.homeworkWeaknesses.length === 0 ? (
             <EmptyState
               icon={<AlertTriangle className="h-8 w-8" />}
-              title="مفيش واجبات حرجة دلوقتي"
-              description="لو في واجب مسقطته أو معديتوش، هيظهر هنا ومعاه لينك تروح له على طول."
+              title={page > 1 ? "مفيش واجبات محتاجة متابعة في الصفحة دي" : "مفيش واجبات حرجة دلوقتي"}
+              description={page > 1 ? "راجع الصفحات السابقة لو عايز تتابع واجباتك." : "لو في واجب مسقطته أو معديتوش، هيظهر هنا ومعاه لينك تروح له على طول."}
               compact
             />
           ) : (
@@ -238,7 +229,7 @@ export default function StudentMistakesPageClient() {
           )}
         </section>
       </div>
-    </div>
+    </>
   );
 }
 

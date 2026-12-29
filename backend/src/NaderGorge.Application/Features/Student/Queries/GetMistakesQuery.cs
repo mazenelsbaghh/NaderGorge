@@ -8,7 +8,9 @@ using NaderGorge.Domain.Entities.Homework;
 
 namespace NaderGorge.Application.Features.Student.Queries;
 
-public record GetMistakesQuery(Guid UserId, int Skip = 0, int Take = 10, Guid? TeacherId = null) : IRequest<ApiResponse<StudentMistakesDto>>;
+public record GetMistakesQuery(Guid UserId, int Skip = 0, int Take = 10, Guid? TeacherId = null, Guid? TermId = null) : IRequest<ApiResponse<StudentMistakesDto>>;
+
+public record MistakeTermDto(Guid TermId, string TermTitle, Guid PackageId, string PackageName);
 
 public record StudentMistakesDto(
     int TotalExamMistakes,
@@ -18,7 +20,8 @@ public record StudentMistakesDto(
     List<HomeworkWeaknessDto> HomeworkWeaknesses,
     int TotalHomeworkMistakes,
     List<HomeworkMistakeGroupDto> HomeworkMistakes,
-    bool HasMore
+    bool HasMore,
+    List<MistakeTermDto> Terms
 );
 
 public record ExamMistakeGroupDto(
@@ -82,20 +85,12 @@ public class GetMistakesQueryHandler : IRequestHandler<GetMistakesQuery, ApiResp
     public async Task<ApiResponse<StudentMistakesDto>> Handle(GetMistakesQuery request, CancellationToken ct)
     {
         request = request with { Skip = Math.Max(0, request.Skip), Take = Math.Clamp(request.Take, 1, 50) };
-        var mistakeExamIds = await _db.StudentAnswers
-            .AsNoTracking()
-            .Where(sa => sa.Attempt.UserId == request.UserId && !sa.IsCorrect && !sa.IsExcludedFromScore
-                && sa.Attempt.Exam.ShowAnswersToStudents
-                && (request.TeacherId == null || sa.Attempt.Exam.CreatedByTeacherId == request.TeacherId))
-            .Select(sa => sa.Attempt.ExamId)
-            .Distinct()
-            .ToListAsync(ct);
-
-        var eligibleMistakeExamIds = await FilterEligibleOwnerIdsAsync(
-            StudentFacingScopeOwnerType.Exam,
-            mistakeExamIds,
-            request.UserId,
-            ct);
+        var scope = new MistakeScope(_db, _academicScope, _access, _archiveAccess,
+            request.UserId, request.TeacherId, request.TermId);
+        var (eligibleMistakeExamIds, examLessons) = await scope.ExamsAsync(ct);
+        var lessonByExamId = examLessons
+            .GroupBy(l => l.ExamId)
+            .ToDictionary(g => g.Key, g => g.OrderBy(l => l.Id).First());
 
         // 1. Direct counts on DB after current academic eligibility is applied
         var totalExamMistakes = await _db.StudentAnswers
@@ -151,18 +146,6 @@ public class GetMistakesQueryHandler : IRequestHandler<GetMistakesQuery, ApiResp
             })
             .ToListAsync(ct);
 
-        var lessons = await _db.Lessons
-            .AsNoTracking()
-            .Where(l => l.ExamId.HasValue && pagedExamIds.Contains(l.ExamId.Value))
-            .Select(l => new {
-                l.Id,
-                l.Title,
-                l.ExamId,
-                PackageId = l.ContentSection.Term.PackageId,
-                PackageName = l.ContentSection.Term.Package != null ? l.ContentSection.Term.Package.Name : "بدون باقة"
-            })
-            .ToListAsync(ct);
-
         var answers = attemptIds.Count == 0
             ? new List<NaderGorge.Domain.Entities.StudentAnswer>()
             : await _db.StudentAnswers
@@ -174,10 +157,6 @@ public class GetMistakesQueryHandler : IRequestHandler<GetMistakesQuery, ApiResp
             attempt.Answers = answers.Where(answer => answer.StudentExamAttemptId == attempt.Id).ToList();
 
         var examById = exams.ToDictionary(e => e.Id);
-        var lessonByExamId = lessons
-            .Where(l => l.ExamId.HasValue)
-            .GroupBy(l => l.ExamId!.Value)
-            .ToDictionary(g => g.Key, g => g.First());
         var attemptsById = attempts.ToDictionary(a => a.Id);
         var passedExamIds = attempts.Where(attempt => attempt.DefinitionSnapshotJson is not null
                 && AssessmentAttemptScaleNormalizer.Project(attempt).IsPassed)
@@ -264,8 +243,7 @@ public class GetMistakesQueryHandler : IRequestHandler<GetMistakesQuery, ApiResp
         var homeworkSubmissions = await _db.HomeworkSubmissions
             .AsNoTracking()
             .Where(s => s.StudentId == request.UserId
-                && (request.TeacherId == null || _db.Lessons.Any(lesson => lesson.Id == s.Homework.LessonId
-                    && lesson.ContentSection.Term.Package.TeacherId == request.TeacherId)))
+                && scope.Lessons.Any(lesson => lesson.Id == s.Homework.LessonId))
             .Select(s => new {
                 s.HomeworkId,
                 HomeworkTitle = s.Homework.Title,
@@ -279,16 +257,13 @@ public class GetMistakesQueryHandler : IRequestHandler<GetMistakesQuery, ApiResp
             .ToListAsync(ct);
 
         var homeworkLessonIds = homeworkSubmissions.Select(s => s.HomeworkLessonId).Distinct().ToList();
-        var eligibleHomeworkLessonIds = await FilterEligibleOwnerIdsAsync(
-            StudentFacingScopeOwnerType.Lesson,
-            homeworkLessonIds,
-            request.UserId,
-            ct);
+        var eligibleHomeworkLessonIds = await _academicScope.GetEligibleLessonIdsForStudentAsync(
+            homeworkLessonIds, request.UserId, ct);
         homeworkSubmissions = homeworkSubmissions
             .Where(s => eligibleHomeworkLessonIds.Contains(s.HomeworkLessonId))
             .ToList();
 
-        var homeworkLessons = homeworkLessonIds.Count == 0
+        var homeworkLessons = eligibleHomeworkLessonIds.Count == 0
             ? new Dictionary<Guid, (Guid? PackageId, string PackageName, string LessonTitle)>()
             : (await _db.Lessons
                 .AsNoTracking()
@@ -332,11 +307,18 @@ public class GetMistakesQueryHandler : IRequestHandler<GetMistakesQuery, ApiResp
             })
             .OrderByDescending(item => item.Status == "Missed")
             .ThenByDescending(item => item.Score)
+            .ThenBy(item => item.HomeworkId)
             .Skip(request.Skip)
             .Take(request.Take)
             .ToList();
 
-        var homeworkMistakes = await ReadHomeworkMistakesAsync(request.UserId, homeworkLessons.ToDictionary(entry => entry.Key, entry => entry.Value.PackageId), ct);
+        var homeworkMistakes = await ReadHomeworkMistakesAsync(scope, homeworkLessons.ToDictionary(entry => entry.Key, entry => entry.Value.PackageId), ct);
+        // The first unfiltered response supplies the picker for all subsequent pages.
+        var terms = request is { TermId: null, Skip: 0 }
+            ? await ReadTermsAsync(request, examLessons.Select(l => l.Id)
+                .Concat(weakHomeworkCandidates.Select(s => s.HomeworkLessonId))
+                .Concat(homeworkMistakes.Select(h => h.LessonId)), ct)
+            : [];
         return ApiResponse<StudentMistakesDto>.Ok(new StudentMistakesDto(
             totalExamMistakes,
             examsWithMistakes,
@@ -345,45 +327,59 @@ public class GetMistakesQueryHandler : IRequestHandler<GetMistakesQuery, ApiResp
             weakHomework,
             homeworkMistakes.Sum(group => group.Items.Count),
             homeworkMistakes.Skip(request.Skip).Take(request.Take).ToList(),
-            Math.Max(examsWithMistakes, Math.Max(weakHomeworkCount, homeworkMistakes.Count)) > request.Skip + request.Take
+            Math.Max(examsWithMistakes, Math.Max(weakHomeworkCount, homeworkMistakes.Count)) > (long)request.Skip + request.Take,
+            terms
         ));
     }
 
-    private async Task<List<HomeworkMistakeGroupDto>> ReadHomeworkMistakesAsync(
-        Guid userId, Dictionary<Guid, Guid?> eligibleLessonIds, CancellationToken ct)
+    private async Task<List<MistakeTermDto>> ReadTermsAsync(GetMistakesQuery request,
+        IEnumerable<Guid> reviewLessonIds, CancellationToken ct)
     {
-        var accessibleLessonIds = await _access.GetAccessibleLessonIdsAsync(userId, eligibleLessonIds.Keys.ToList(), ct);
-        var submissions = await _db.HomeworkSubmissions.AsNoTracking()
-            .Where(submission => submission.StudentId == userId && submission.Status == SubmissionStatus.Graded
-                && accessibleLessonIds.Contains(submission.Homework.LessonId) && submission.Homework.IsActive
-                && submission.Homework.ShowAnswersToStudents)
-            .Include(submission => submission.Answers)
-            .Include(submission => submission.Homework).ThenInclude(homework => homework.Questions)
-            .OrderByDescending(submission => submission.SubmittedAt).ThenBy(submission => submission.Id)
+        // Include accessible courses even before the first mistake, plus the student's review history.
+        var now = DateTime.UtcNow;
+        var grants = _db.StudentAccessGrants.Where(g => g.UserId == request.UserId && g.IsActive
+            && (g.ExpiresAt == null || g.ExpiresAt > now));
+        var enrolled = await _db.Lessons
+            .Where(l => !l.ContentSection.Term.IsSystemContainer &&
+                (request.TeacherId == null || l.ContentSection.Term.Package.TeacherId == request.TeacherId) &&
+                grants.Any(g => (g.GrantType == CodeType.Package && g.PackageId == l.ContentSection.Term.PackageId)
+                    || (g.GrantType == CodeType.Term && g.TermId == l.ContentSection.TermId)
+                    || (g.GrantType == CodeType.Month && g.ContentSectionId == l.ContentSectionId)
+                    || (g.GrantType == CodeType.Lesson && g.LessonId == l.Id)))
+            .Select(l => l.Id).ToListAsync(ct);
+        var accessible = await _access.GetAccessibleLessonIdsAsync(request.UserId, enrolled, ct);
+        var lessonIds = accessible.Concat(reviewLessonIds).ToHashSet();
+        // Individual video grants can permit review without unlocking the whole lesson.
+        var videos = await _db.VideoLearningEntries
+            .Where(e => e.StudentId == request.UserId && e.SourceRevision == e.LessonVideo.SourceRevision
+                && (e.Kind == "understanding" || e.Kind == "answer" || e.Kind == "mastery")
+                && !lessonIds.Contains(e.LessonVideo.LessonId)
+                && (request.TeacherId == null || e.LessonVideo.Lesson.ContentSection.Term.Package.TeacherId == request.TeacherId))
+            .Select(e => new { e.LessonVideoId, e.LessonVideo.LessonId }).Distinct().ToListAsync(ct);
+        if (videos.Count > 0)
+        {
+            var allowed = await _access.GetAccessibleVideoIdsAsync(request.UserId, videos.Select(v => v.LessonVideoId).ToArray(), ct);
+            lessonIds.UnionWith(videos.Where(v => allowed.Contains(v.LessonVideoId)).Select(v => v.LessonId));
+        }
+
+        return await _db.Terms
+            .Where(t => !t.IsSystemContainer && (request.TeacherId == null || t.Package.TeacherId == request.TeacherId)
+                && t.Sections.Any(s => s.Lessons.Any(l => lessonIds.Contains(l.Id))))
+            .OrderBy(t => t.Package.Name).ThenBy(t => t.PackageId).ThenBy(t => t.Order).ThenBy(t => t.Id)
+            .Select(t => new MistakeTermDto(t.Id, t.Title, t.PackageId, t.Package.Name))
             .ToListAsync(ct);
+    }
+
+    private static async Task<List<HomeworkMistakeGroupDto>> ReadHomeworkMistakesAsync(
+        MistakeScope scope, Dictionary<Guid, Guid?> eligibleLessonIds, CancellationToken ct)
+    {
+        var submissions = await scope.ReviewableHomeworkAsync(eligibleLessonIds.Keys.ToList(), ct);
         var groups = new List<HomeworkMistakeGroupDto>();
         foreach (var submission in submissions)
         {
-            if (!await _archiveAccess.CanViewAsync(userId, ContentArchiveTargetType.Homework, submission.HomeworkId, ct)) continue;
             var review = HomeworkMistakeReview.Create(submission, eligibleLessonIds.GetValueOrDefault(submission.Homework.LessonId));
             if (review.Items.Count > 0) groups.Add(review);
         }
         return groups;
-    }
-
-    private async Task<List<Guid>> FilterEligibleOwnerIdsAsync(
-        StudentFacingScopeOwnerType ownerType,
-        List<Guid> ownerIds,
-        Guid userId,
-        CancellationToken ct)
-    {
-        var eligible = new List<Guid>();
-        foreach (var ownerId in ownerIds)
-        {
-            if (await _academicScope.IsOwnerEligibleForStudentAsync(ownerType, ownerId, userId, ct))
-                eligible.Add(ownerId);
-        }
-
-        return eligible;
     }
 }

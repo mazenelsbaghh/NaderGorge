@@ -46,7 +46,7 @@ export const videoLearningService = {
     api.post<{ data: { text: string; activities: LearningActivity[] } }>(`/video-learning/${id}/ai`,
       { id: createClientId(), version, mode, seconds, text }, { timeout: 70000 }).then(unwrap),
   report: (id: string) => api.get<{ data: LearningReport }>(`/video-learning/${id}/report`).then(unwrap),
-  review: () => api.get<{ data: LearningReview[] }>('/video-learning/review').then(unwrap),
+  review: (termId?: string) => api.get<{ data: LearningReview[] }>('/video-learning/review', { params: { termId } }).then(unwrap),
 };
 export function learningError(error: unknown): string {
   const message = (error as { response?: { data?: { message?: string } } })?.response?.data?.message;

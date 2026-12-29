@@ -64,12 +64,137 @@ public sealed class TeacherScopedStudentDataTests
         Assert.Equal(2, ownGrades.TotalCount);
         Assert.All(ownGrades.Items, row => Assert.StartsWith("History", row.Title));
         var ownMistakes = (await mistakes.Handle(new(student.Id, TeacherId: nader), default)).Data!;
+        Assert.Equal("History", Assert.Single(ownMistakes.Terms).PackageName);
         Assert.Equal("History exam", Assert.Single(ownMistakes.ExamMistakes).ExamTitle);
         Assert.Equal("History homework", Assert.Single(ownMistakes.HomeworkWeaknesses).HomeworkTitle);
 
         var stranger = (await dashboard.Handle(new(student.Id, Guid.NewGuid()), default)).Data!;
         Assert.Empty(stranger.ActivePackages);
         Assert.Null(stranger.ResumePoint);
+    }
+
+    [Fact]
+    public async Task Mistakes_FilterBeforePaging_AndKeepSameNamedTermsInDifferentCoursesSeparate()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseSqlite(connection).Options);
+        await db.Database.EnsureCreatedAsync();
+        var student = await TestAppDbContextFactory.SeedUserAsync(db, "Student", "term-student");
+        db.StudentProfiles.Add(new StudentProfile
+        {
+            User = student, EducationStage = EducationStage.Secondary, GradeLevel = GradeLevel.FirstSecondary
+        });
+        var teacher = await SeedTeacherAsync(db, student, "History");
+        await SeedTeacherAsync(db, student, "Physics");
+        foreach (var submission in await db.HomeworkSubmissions.Include(s => s.Homework).ThenInclude(h => h.Questions).ToListAsync())
+            db.Add(new HomeworkAnswer { Submission = submission, Question = submission.Homework.Questions.Single(), ScoreReceived = 2 });
+
+        var lesson = await db.Lessons.SingleAsync(l => l.Title == "History lesson");
+        var term = lesson.ContentSection.Term;
+        var nextTerm = new Term { Title = "Next", Package = term.Package, Order = 2 };
+        db.Lessons.Add(new Lesson { Title = "Next lesson", ContentSection = new ContentSection { Term = nextTerm } });
+        db.Lessons.Add(new Lesson { ContentSection = new ContentSection { Term = new Term { Package = term.Package, IsSystemContainer = true } } });
+        // Move the exam to the video and link both ways. It must still appear exactly once.
+        var exam = await db.Exams.SingleAsync(e => e.Id == lesson.ExamId);
+        lesson.ExamId = null;
+        var video = new LessonVideo
+        {
+            Lesson = lesson, Title = "History video", Provider = "youtube", ExamId = exam.Id,
+            VideoType = new VideoType { Name = "Main", NormalizedName = "MAIN" }
+        };
+        db.LessonVideos.Add(video);
+        await db.SaveChangesAsync();
+        exam.LessonVideoId = video.Id;
+        var second = new Exam { Title = "Second exam", TotalScore = 10, CreatedByTeacherId = teacher };
+        var question = new ExamQuestion { Question = exam.ExamQuestions.Single().Question, Points = 10, Order = 1 };
+        second.ExamQuestions.Add(question);
+        db.AddRange(new Lesson { Title = "Second lesson", ContentSection = new ContentSection { Term = term }, ExamId = second.Id },
+            new StudentExamAttempt { User = student, Exam = second, SubmittedAt = DateTime.UtcNow,
+                DefinitionSnapshotJson = AssessmentDefinitionSnapshot.FromExam(second).ToJson(),
+                Answers = [new StudentAnswer { ExamQuestion = question, IsCorrect = false }] },
+            new StudentFacingAcademicScope { OwnerType = StudentFacingScopeOwnerType.Exam, OwnerId = second.Id, ScopeLevel = AcademicScopeLevel.PlatformWide });
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        var scope = new AcademicScopeService(db);
+        var handler = new GetMistakesQueryHandler(db, scope, new AccessCheckService(db, scope), new ContentArchiveAccessService(db));
+        var all = (await handler.Handle(new(student.Id, Take: 1), default)).Data!;
+        Assert.True(all.HasMore);
+        Assert.Equal(3, all.Terms.Count);
+        Assert.Equal(2, all.Terms.Count(t => t.TermTitle == "Term"));
+        var first = (await handler.Handle(new(student.Id, Take: 1, TermId: term.Id), default)).Data!;
+        Assert.True(first.HasMore);
+        Assert.Equal(2, first.TotalExamMistakes);
+        var last = (await handler.Handle(new(student.Id, Skip: 1, Take: 1, TermId: term.Id), default)).Data!;
+        Assert.False(last.HasMore);
+        var exams = new[] { Assert.Single(first.ExamMistakes), Assert.Single(last.ExamMistakes) };
+        Assert.Contains(exams, e => e.ExamId == exam.Id && e.LessonId == lesson.Id);
+        Assert.Contains(exams, e => e.ExamId == second.Id);
+        Assert.Empty(last.HomeworkMistakes);
+        Assert.Equal(1, first.TotalHomeworkMistakes);
+        Assert.Equal(lesson.Id, Assert.Single(first.HomeworkMistakes).LessonId);
+        Assert.Equal(lesson.Id, Assert.Single(first.HomeworkWeaknesses).LessonId);
+        var other = all.Terms.Single(t => t.PackageName == "Physics");
+        foreach (var id in new[] { nextTerm.Id, other.TermId })
+        {
+            var empty = (await handler.Handle(new(student.Id, TeacherId: teacher, TermId: id), default)).Data!;
+            Assert.Empty(empty.ExamMistakes);
+            Assert.Empty(empty.HomeworkMistakes);
+            Assert.Empty(empty.HomeworkWeaknesses);
+        }
+    }
+
+    [Fact]
+    public async Task Practice_GradesOriginalHomeworkMistakesWithinTheSelectedTerm_WithoutChangingOfficialResults()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseSqlite(connection).Options);
+        await db.Database.EnsureCreatedAsync();
+        var student = await TestAppDbContextFactory.SeedUserAsync(db, "Student", "practice-student");
+        db.StudentProfiles.Add(new StudentProfile
+        {
+            User = student, EducationStage = EducationStage.Secondary, GradeLevel = GradeLevel.FirstSecondary
+        });
+        var history = await SeedTeacherAsync(db, student, "History");
+        var physics = await SeedTeacherAsync(db, student, "Physics");
+        foreach (var submission in await db.HomeworkSubmissions.Include(s => s.Homework).ThenInclude(h => h.Questions).ToListAsync())
+        {
+            var question = submission.Homework.Questions.Single();
+            question.QuestionType = NaderGorge.Domain.Entities.Homework.QuestionType.MCQ;
+            question.PossibleAnswers = ["A", "B"];
+            question.CorrectAnswerKey = "B";
+            var find = new HomeworkQuestion
+            {
+                Homework = submission.Homework, BodyText = "Spot it", BaseText = "one two three",
+                MistakeStartIndex = 4, MistakeEndIndex = 7, PointsActive = 1,
+                QuestionType = NaderGorge.Domain.Entities.Homework.QuestionType.FindTheMistake
+            };
+            db.Add(find);
+            db.AddRange(new HomeworkAnswer { Submission = submission, Question = question, ScoreReceived = 0 },
+                new HomeworkAnswer { Submission = submission, Question = find, ScoreReceived = 0 });
+            submission.DefinitionSnapshotJson = AssessmentDefinitionSnapshot.FromHomework(submission.Homework).ToJson();
+            question.CorrectAnswerKey = "A";
+        }
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        var term = await db.Terms.Where(t => t.Package.TeacherId == history).Select(t => t.Id).SingleAsync();
+        var scope = new AcademicScopeService(db);
+        var handler = new MistakePracticeQueryHandler(db, scope, new AccessCheckService(db, scope), new ContentArchiveAccessService(db));
+        var start = new MistakePracticeQuery(student.Id, null, term, new());
+        var questions = (await handler.Handle(start, default)).Data!.Questions;
+        Assert.Equal(2, questions.Count);
+        Assert.All(questions, q => Assert.Equal("History homework", q.Source));
+        Assert.Empty((await handler.Handle(start with { TeacherId = physics }, default)).Data!.Questions);
+        var answers = questions.ToDictionary(q => q.Id, q => (string?)(q.BaseText == null ? "A" : "two"));
+        var submit = start with { Practice = new(Answers: answers) };
+        var result = (await handler.Handle(submit, default)).Data!;
+        Assert.Equal(1, result.Score);
+        Assert.Equal("B", result.Questions.Single(q => q.IsCorrect == false).CorrectAnswer);
+        Assert.False((await handler.Handle(submit with { UserId = Guid.NewGuid() }, default)).Success);
+        Assert.Equal(2, await db.StudentExamAttempts.CountAsync());
+        Assert.All(await db.HomeworkSubmissions.ToListAsync(), s => Assert.Equal(2, s.OverallScore));
     }
 
     [Fact]

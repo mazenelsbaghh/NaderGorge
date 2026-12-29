@@ -40,6 +40,9 @@ public sealed class ExamMistakesVisibilityTests
         var scope = new AcademicScopeService(db);
         var handler = new GetMistakesQueryHandler(db, scope, new AccessCheckService(db, scope), new ContentArchiveAccessService(db));
 
+        var practice = new MistakePracticeQueryHandler(db, scope, new AccessCheckService(db, scope), new ContentArchiveAccessService(db));
+        var start = new MistakePracticeQuery(student.Id, teacher.Id, null, new());
+        Assert.Empty((await practice.Handle(start, default)).Data!.Questions);
         var hidden = await handler.Handle(new(student.Id), default);
         Assert.True(hidden.Success, hidden.Message);
         Assert.Equal(0, hidden.Data!.TotalExamMistakes);
@@ -52,8 +55,22 @@ public sealed class ExamMistakesVisibilityTests
         Assert.True(review.CanRevealCorrectAnswer);
         Assert.Equal(correct.Text, review.CorrectAnswer);
         Assert.Equal(wrong.Text, review.YourAnswer);
+        var draw = (await practice.Handle(start, default)).Data!;
+        var item = Assert.Single(draw.Questions);
+        Assert.Null(item.CorrectAnswer);
+        Assert.Null(item.IsCorrect);
+        Assert.Contains(correct.Text, item.Options);
+        var submit = start with { Practice = new(Answers: new() { [item.Id] = correct.Text }) };
+        var result = (await practice.Handle(submit, default)).Data!;
+        Assert.Equal(1, result.Score);
+        Assert.True(Assert.Single(result.Questions).IsCorrect);
+        attempt.IsPassed = false;
+        await db.SaveChangesAsync();
+        Assert.Empty((await practice.Handle(start, default)).Data!.Questions);
+        attempt.IsPassed = true;
         exam.ShowAnswersToStudents = false;
         await db.SaveChangesAsync();
+        Assert.False((await practice.Handle(submit, default)).Success);
         Assert.Empty((await handler.Handle(new(student.Id), default)).Data!.ExamMistakes);
         Assert.Equal(snapshot, (await db.StudentExamAttempts.SingleAsync()).DefinitionSnapshotJson);
         Assert.Equal(0, (await db.StudentExamAttempts.SingleAsync()).ScoreAchieved);

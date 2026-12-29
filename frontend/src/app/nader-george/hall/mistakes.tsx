@@ -1,22 +1,23 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useState, type ReactNode } from 'react';
+import { useCallback, type ReactNode } from 'react';
+import { MistakePracticeButton } from '@/components/mistakes/MistakePracticeButton';
 import { QuestionImage } from '@/components/assessment/QuestionImage';
-import { usePlatformQuery } from '@/components/providers/QueryProvider';
+import {
+  MistakeTermFilter,
+  useStudentMistakes,
+} from '@/components/mistakes/MistakeTermFilter';
 import { sanitizeRichHtml } from '@/lib/sanitize-html';
 import {
-  studentService,
   type ExamMistakeGroupDto,
   type HomeworkMistakeGroupDto,
   type HomeworkWeaknessDto,
-  type StudentMistakesDto,
 } from '@/services/student-service';
 import {
   timeLabel,
   videoLearningService,
 } from '@/services/video-learning-service';
-import { useAuthStore } from '@/stores/auth-store';
 import { count, useStudentData } from './data';
 import h from './hall.module.css';
 import { EmptyShelf, PageTitle, Pager } from './kit';
@@ -208,21 +209,14 @@ function Weak({ item }: { item: HomeworkWeaknessDto }) {
   );
 }
 
-const loadMoments = () => videoLearningService.review();
-
 export function Mistakes() {
-  const userId = useAuthStore((state) => state.user?.id);
-  const [page, setPage] = useState(1);
-  const load = useCallback(
-    () => studentService.getMistakes((page - 1) * 10),
-    [page]
+  const { data, error, refetch, page, setPage, termId, filter } =
+    useStudentMistakes();
+  const loadMoments = useCallback(
+    () => videoLearningService.review(termId || undefined),
+    [termId]
   );
-  const { data, error, refetch } = usePlatformQuery<StudentMistakesDto>({
-    queryKey: ['student', 'mistakes', userId ?? 'pending', page],
-    queryFn: load,
-    enabled: Boolean(userId),
-  });
-  const moments = useStudentData('video-review', loadMoments);
+  const moments = useStudentData(`video-review:${termId}`, loadMoments);
 
   const exams = data?.examMistakes ?? [];
   const homework = data?.homeworkMistakes ?? [];
@@ -240,6 +234,20 @@ export function Mistakes() {
       <PageTitle title="أخطائي">
         زمان كانوا بيصلّحوا الفخار المكسور بالدهب، فيبقى أغلى من الأول.
       </PageTitle>
+      {filter.terms.length > 0 && (
+        <div className={k.field}>
+          <MistakeTermFilter {...filter} className={k.field} />
+          {termId && data && (
+            <small role="status">
+              أخطاء الامتحانات ({data.totalExamMistakes}) · أخطاء الواجبات (
+              {data.totalHomeworkMistakes})
+            </small>
+          )}
+        </div>
+      )}
+      {data && (data.totalExamMistakes > 0 || data.totalHomeworkMistakes > 0) && (
+        <MistakePracticeButton key={termId} {...filter} />
+      )}
       {!data ? (
         error ? (
           <Trouble onRetry={() => void refetch()}>
@@ -249,7 +257,10 @@ export function Mistakes() {
           <Loading label="بنجمّع أخطاءك" />
         )
       ) : clear ? (
-        <EmptyShelf piece="nav-mistakes" title="مفيش حاجة مكسورة">
+        <EmptyShelf
+          piece="nav-mistakes"
+          title={termId ? 'مفيش أخطاء في الترم ده' : 'مفيش حاجة مكسورة'}
+        >
           <p>
             لما تغلط في سؤال، أو تعلّم على جزء مش فاهمه في فيديو، هتلاقيه هنا.
           </p>

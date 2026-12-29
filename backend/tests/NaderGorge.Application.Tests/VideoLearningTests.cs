@@ -190,13 +190,15 @@ public sealed class VideoLearningTests
             return video;
         }
         var own = Difficult("History");
-        Difficult("Physics");
+        var other = Difficult("Physics");
         await db.SaveChangesAsync();
         var service = new VideoLearningService(db, new Access(student.Id), new Ai());
 
         Assert.Equal(2, ((IEnumerable<object>)await service.ReviewAsync(student.Id, default)).Count());
         var scoped = (IEnumerable<object>)await service.ReviewAsync(student.Id, default, own.Lesson.ContentSection.Term.Package.TeacherId);
         Assert.Contains("History", Assert.Single(scoped).ToString());
+        var term = (IEnumerable<object>)await service.ReviewAsync(student.Id, default, termId: other.Lesson.ContentSection.TermId);
+        Assert.Contains("Physics", Assert.Single(term).ToString());
     }
 
     private static async Task<(User, LessonVideo, VideoLearningConfiguration, LearningActivity)> Seed(NaderGorge.Infrastructure.Data.AppDbContext db)

@@ -55,6 +55,7 @@ const scopedPaths = new Set([
   '/student/dashboard/quick-access',
   '/student/grades',
   '/student/mistakes',
+  '/student/mistakes/practice',
   '/student/balance',
   '/student/notifications',
   '/video-learning/review',

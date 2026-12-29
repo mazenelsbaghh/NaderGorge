@@ -160,6 +160,84 @@ test('a mistake shows the answer given beside the right one', async ({ page }) =
   await expect(page.getByText('ترسانة الإسكندرية')).toBeVisible();
 });
 
+test('changing mistake terms resets paging and filters video review too', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  const requests = await mockStudentApi(page);
+  await page.goto(`${site}/student/mistakes`);
+  const picker = page.getByRole('combobox', { name: 'أخطاء الترم كامل' });
+  await picker.selectOption({ label: 'تاريخ مصر الحديث والمعاصر — الترم الأول' });
+  await page.getByRole('button', { name: 'التالي' }).click();
+  await expect(page.getByText('صفحة 2')).toBeVisible();
+  await picker.selectOption({ label: 'تاريخ مصر الحديث والمعاصر — الترم الثاني' });
+  await expect(page.getByText('مفيش أخطاء في الترم ده')).toBeVisible();
+  await expect(page.getByText('امتحان الثورة العرابية')).toHaveCount(0);
+  for (const path of ['/student/mistakes', '/video-learning/review']) {
+    const params = requests.filter((url) => url.pathname.endsWith(path)).at(-1)!.searchParams;
+    expect(params.get('termId')).toBe(uuid(703));
+    expect(params.get('teacherId')).toBe(nader);
+    if (path === '/student/mistakes') expect(params.get('skip')).toBe('0');
+  }
+  await picker.selectOption({ label: 'كل أخطائي' });
+  await expect(page.getByText('امتحان الثورة العرابية')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+});
+
+for (const host of ['nader.localhost', 'app.localhost']) {
+  test(`student practises mistakes and retries only the missed question on ${host}`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 820 });
+    await mockStudentApi(page);
+    const choice = { id: uuid(920), source: 'امتحان التاريخ', text: 'من قاد المظاهرة؟', options: ['عرابي', 'شريف'] };
+    const find = { id: uuid(921), source: 'واجب التاريخ', text: 'اكتشف الخطأ', baseText: 'الشمس تشرق غربًا', options: [] };
+    if (host === 'app.localhost') {
+      await page.route('**/api/student/mistakes?*', route => route.fulfill({
+        json: { success: true, data: { terms: [], totalExamMistakes: 1, examsWithMistakes: 1, weakHomeworkCount: 0,
+          totalHomeworkMistakes: 1, examMistakes: [], homeworkMistakes: [], homeworkWeaknesses: [], hasMore: false } }
+      }));
+    }
+    await page.route(/\/api\/student\/mistakes\/practice/, async route => {
+      const url = new URL(route.request().url());
+      const { count, answers } = route.request().postDataJSON();
+      expect(url.searchParams.get('teacherId')).toBe(host === 'nader.localhost' ? nader : null);
+      expect(url.searchParams.get('termId')).toBe(host === 'nader.localhost' ? uuid(701) : null);
+      expect(count).toBe(5);
+      const data = !answers ? { questions: [choice, find] }
+        : answers[find.id] ? { score: 1, questions: [
+            { ...choice, isCorrect: false, correctAnswer: 'عرابي' },
+            { ...find, isCorrect: true, correctAnswer: 'غربًا' },
+          ] }
+        : { score: 1, questions: [{ ...choice, isCorrect: true, correctAnswer: 'عرابي' }] };
+      if (answers) expect(answers).toEqual(answers[find.id] ?
+        { [choice.id]: 'شريف', [find.id]: 'غربًا' } : { [choice.id]: 'عرابي' });
+      await route.fulfill({ json: { success: true, data } });
+    });
+    await page.goto(`http://${host}:${port}/student/mistakes`);
+    if (host === 'nader.localhost') await page.getByRole('combobox', { name: 'أخطاء الترم كامل' }).selectOption(uuid(701));
+    await page.getByRole('button', { name: 'امتحن نفسك في أخطائك' }).click();
+    const dialog = page.getByRole('dialog', { name: 'امتحان أخطائي' });
+    await dialog.getByLabel('عدد الأسئلة').selectOption('5');
+    await dialog.getByRole('button', { name: 'ابدأ الامتحان' }).click();
+    const next = dialog.getByRole('button', { name: 'التالي' });
+    await expect(next).toBeDisabled();
+    await dialog.getByLabel('شريف').check();
+    await next.click();
+    await dialog.getByRole('button', { name: 'غربًا' }).click();
+    await dialog.getByRole('button', { name: 'السابق' }).click();
+    await expect(dialog.getByLabel('شريف')).toBeChecked();
+    await next.click();
+    await expect(dialog.getByText(/الإجابة الصح/)).toHaveCount(0);
+    await dialog.getByRole('button', { name: 'سلّم الامتحان' }).click();
+    await expect(dialog.getByText('نتيجتك 1 من 2')).toBeVisible();
+    await expect(dialog.getByText('الإجابة الصح «عرابي»')).toBeVisible();
+    await dialog.getByRole('button', { name: 'أعد الأسئلة اللي غلطت فيها' }).click();
+    await expect(dialog.getByText('السؤال 1 من 1')).toBeVisible();
+    await dialog.getByLabel('عرابي').check();
+    await dialog.getByRole('button', { name: 'سلّم الامتحان' }).click();
+    await expect(dialog.getByText('نتيجتك 1 من 1')).toBeVisible();
+    await dialog.getByRole('button', { name: 'إغلاق الامتحان' }).click();
+    await expect(dialog).toHaveCount(0);
+  });
+}
+
 test('grades show their score or why there is none', async ({ page }) => {
   await mockStudentApi(page);
   await page.goto(`${site}/student/grades`);

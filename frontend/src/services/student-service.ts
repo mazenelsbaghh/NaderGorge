@@ -159,7 +159,31 @@ export interface HomeworkMistakeGroupDto {
     correctAnswer?: string; scoreReceived: number; maxPoints: number; imageUrl?: string }[];
 }
 
+export interface PracticeQuestion {
+  id: string;
+  source: string;
+  text: string;
+  imageUrl?: string | null;
+  options: string[];
+  baseText?: string | null;
+  correctAnswer?: string | null;
+  isCorrect?: boolean | null;
+}
+
+export interface MistakePractice {
+  questions: PracticeQuestion[];
+  score?: number | null;
+}
+
+export interface MistakeTerm {
+  termId: string;
+  termTitle: string;
+  packageId: string;
+  packageName: string;
+}
+
 export interface StudentMistakesDto {
+  terms: MistakeTerm[];
   totalExamMistakes: number;
   examsWithMistakes: number;
   weakHomeworkCount: number;
@@ -394,9 +418,16 @@ export const studentService = {
     return res.data?.data || [];
   },
 
-  getMistakes: async (skip = 0): Promise<StudentMistakesDto> => {
-    const res = await apiClient.get('/student/mistakes', { params: { skip, take: 10 }, suppressErrorToast: true });
+  getMistakes: async (skip = 0, termId?: string, signal?: AbortSignal): Promise<StudentMistakesDto> => {
+    const res = await apiClient.get('/student/mistakes', { signal, params: { skip, take: 10, termId }, suppressErrorToast: true });
     return res.data?.data;
+  },
+
+  practiceMistakes: async (termId: string, count: number, answers?: Record<string, string>): Promise<MistakePractice> => {
+    const res = await apiClient.post('/student/mistakes/practice', { count, answers }, {
+      params: { termId: termId || undefined }, suppressErrorToast: true,
+    });
+    return res.data.data;
   },
 
   getThemePreferences: async (): Promise<StudentThemePreferencesDto> => {

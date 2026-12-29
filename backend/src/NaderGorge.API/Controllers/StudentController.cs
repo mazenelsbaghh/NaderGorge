@@ -71,9 +71,19 @@ public class StudentController : ControllerBase
     }
 
     [HttpGet("mistakes")]
-    public async Task<IActionResult> GetMistakes([FromQuery] Guid? teacherId = null)
+    public async Task<IActionResult> GetMistakes([FromQuery] Guid? teacherId = null,
+        [FromQuery] Guid? termId = null, [FromQuery] int skip = 0, [FromQuery] int take = 10,
+        CancellationToken ct = default)
     {
-        var result = await _mediator.Send(new GetMistakesQuery(GetUserId(), TeacherId: teacherId));
+        var result = await _mediator.Send(new GetMistakesQuery(GetUserId(), skip, take, teacherId, termId), ct);
+        return result.Success ? Ok(result) : BadRequest(result);
+    }
+
+    [HttpPost("mistakes/practice")]
+    public async Task<IActionResult> PracticeMistakes([FromBody] MistakePracticeRequest practice,
+        [FromQuery] Guid? teacherId = null, [FromQuery] Guid? termId = null, CancellationToken ct = default)
+    {
+        var result = await _mediator.Send(new MistakePracticeQuery(GetUserId(), teacherId, termId, practice), ct);
         return result.Success ? Ok(result) : BadRequest(result);
     }
 
