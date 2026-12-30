@@ -30,6 +30,8 @@ import {
   resolveWatchThresholdSeconds,
 } from '@/lib/video-tracking-duration';
 import {
+  bunnyRecoveryAction,
+  type BunnyRecovery,
   canRetryBunnyPlayback,
   isBunnyPlaybackError,
   isBunnyPlaybackStable,
@@ -146,11 +148,11 @@ type ProgressFlushOptions = {
 
 type ActiveProgressRequest = SequencedVideoProgressSegment;
 
-async function createVideoSessionWithRetry(lessonVideoId: string) {
+async function createVideoSessionWithRetry(lessonVideoId: string, recoverFromSessionId?: string) {
   let lastFailure: unknown;
   for (let attempt = 1; attempt <= SESSION_START_MAX_ATTEMPTS; attempt += 1) {
     try {
-      return await videoSessionService.createSession(lessonVideoId);
+      return await videoSessionService.createSession(lessonVideoId, recoverFromSessionId);
     } catch (error) {
       lastFailure = error;
       const status = (error as { response?: { status?: number } })?.response?.status;
@@ -325,7 +327,9 @@ const SecureVideoPlayerComponent = React.forwardRef<SecureVideoPlayerRef, Secure
   const securitySuspendedRef = useRef(false);
   const inspectionResumeRef = useRef<{ time: number; rate: number; trackingEnabled: boolean } | null>(null);
   const domShieldsCleanupRef = useRef<(() => void) | null>(null);
-  const reloadSessionRef = useRef<(() => void) | null>(null);
+  const reloadSessionRef = useRef<((recoverFromSessionId?: string) => void) | null>(null);
+  const pendingBunnyRef = useRef<BunnyRecovery | null>(null);
+  const restoringBunnyRef = useRef<BunnyRecovery | null>(null);
   const reloadActiveEmbedRef = useRef<(() => void) | null>(null);
   const activeSessionIdRef = useRef<string | null>(null);
   const sessionExpiresAtRef = useRef(0);
@@ -651,6 +655,47 @@ const SecureVideoPlayerComponent = React.forwardRef<SecureVideoPlayerRef, Secure
     return true;
   }, []);
 
+  const continueBunnyRecovery = useCallback(() => {
+    const pending = pendingBunnyRef.current;
+    if (!pending) return;
+    const action = bunnyRecoveryAction(pending, activeSessionIdRef.current, {
+      visible: !document.hidden, online: navigator.onLine !== false,
+      blocked: securitySuspendedRef.current || isExamLocked || ['locked', 'superseded', 'protected'].includes(statusRef.current),
+    });
+    if (action === 'wait') return;
+    pendingBunnyRef.current = null;
+    if (action === 'cancel') return;
+    restoringBunnyRef.current = pending;
+    if (action === 'replace') reloadSessionRef.current?.(pending.sessionId);
+    else reloadActiveEmbedRef.current?.();
+  }, [isExamLocked]);
+
+  const queueBunnyRecovery = useCallback((expired: boolean, playing: boolean, time: number) => {
+    const sessionId = activeSessionIdRef.current;
+    if (!sessionId || providerRef.current !== 'bunny-hls' || securitySuspendedRef.current || isExamLocked) return false;
+    if (pendingBunnyRef.current?.sessionId === sessionId) {
+      pendingBunnyRef.current.expired ||= expired;
+      return true;
+    }
+    if (expired && embedSessionRefreshCountRef.current >= 1) return false;
+    if (expired) embedSessionRefreshCountRef.current++;
+    pendingBunnyRef.current = { sessionId, expired, playing, time, rate: playbackRateRef.current };
+    setIsBuffering(true);
+    continueBunnyRecovery();
+    return true;
+  }, [continueBunnyRecovery, isExamLocked]);
+
+  useEffect(() => {
+    window.addEventListener('online', continueBunnyRecovery);
+    document.addEventListener('visibilitychange', continueBunnyRecovery);
+    window.addEventListener('pageshow', continueBunnyRecovery);
+    return () => {
+      window.removeEventListener('online', continueBunnyRecovery);
+      document.removeEventListener('visibilitychange', continueBunnyRecovery);
+      window.removeEventListener('pageshow', continueBunnyRecovery);
+    };
+  }, [continueBunnyRecovery]);
+
   const scheduleBunnyPlaybackRecovery = useCallback(() => {
     if (bunnyRecoveryTimerRef.current) return true;
     if (!canRetryBunnyPlayback(providerRef.current, bunnyRecoveryAttemptsRef.current)) {
@@ -697,8 +742,12 @@ const SecureVideoPlayerComponent = React.forwardRef<SecureVideoPlayerRef, Secure
     }
     try {
       await videoSessionService.authorizePlayback(sessionId, signal);
-    } catch {
+    } catch (error) {
       if (!signal.aborted && sessionId === activeSessionIdRef.current) {
+        const statusCode = (error as { response?: { status?: number } }).response?.status;
+        const resume = restoringBunnyRef.current;
+        if (statusCode === 410 && resume && queueBunnyRecovery(true, resume.playing, resume.time)) return;
+        if (statusCode === 409) { setStatus('superseded'); return; }
         setStatus('error');
         setErrorMessage('تعذر تجهيز إذن المشاهدة. تحقق من الاتصال ثم حاول مرة أخرى.');
       }
@@ -758,7 +807,7 @@ const SecureVideoPlayerComponent = React.forwardRef<SecureVideoPlayerRef, Secure
     embedReadinessWatchdogRef.current = watchdog;
     watchdog.start();
     mountVideoEmbed(sessionId);
-  }, [isLocalPreview, mountVideoEmbed, recoverYouTubeStartup, scheduleBunnyPlaybackRecovery]);
+  }, [isLocalPreview, mountVideoEmbed, queueBunnyRecovery, recoverYouTubeStartup, scheduleBunnyPlaybackRecovery]);
 
   useEffect(() => () => {
     youtubeStartupRecoveryRef.current?.cancel();
@@ -1028,6 +1077,16 @@ const SecureVideoPlayerComponent = React.forwardRef<SecureVideoPlayerRef, Secure
           setNativeProviderSurfaceLoaded(embedProvider === 'bunny');
           showPersistentPlayerShadows();
 
+          const restoring = restoringBunnyRef.current;
+          restoringBunnyRef.current = null;
+          if (restoring && embedProvider === 'bunny-hls' && !inspectionResumeRef.current) {
+            if (restoring.time > 0) sendCommand('seekTo', { time: restoring.time });
+            sendCommand('setPlaybackRate', { rate: restoring.rate });
+            if (restoring.playing) sendCommand('play');
+            setIsBuffering(false);
+            setShowControls(true);
+            break;
+          }
           const resumeAt = videoResumeRef.current?.startAt ?? 0;
           if (resumeAt > 0 && !inspectionResumeRef.current && !bunnyRecoveryResumeTimeRef.current) {
             currentTimeRef.current = resumeAt;
@@ -1236,6 +1295,17 @@ const SecureVideoPlayerComponent = React.forwardRef<SecureVideoPlayerRef, Secure
           }
           break;
         }
+        case 'buffering': {
+          const sessionId = activeSessionIdRef.current;
+          const { phase, elapsedMs, online } = msg.data ?? {};
+          if (!sessionId || providerRef.current !== 'bunny-hls' || !Number.isInteger(elapsedMs)
+            || elapsedMs <= 0 || elapsedMs > 120000 || !['direct', 'relay', 'fallback'].includes(phase)) break;
+          void videoSessionService.reportClientEvent(sessionId, {
+            provider: 'bunny-hls', event: 'buffering', phase, statusCode: 0,
+            elapsedMs, online, visibility: 'visible',
+          }).catch(() => devConsole.warn('Buffering diagnostic unavailable'));
+          break;
+        }
         case 'error':
           embedReadinessWatchdogRef.current?.cancel();
           embedReadinessWatchdogRef.current = null;
@@ -1256,7 +1326,13 @@ const SecureVideoPlayerComponent = React.forwardRef<SecureVideoPlayerRef, Secure
               // Playback errors must remain visible even if diagnostic delivery fails.
             });
           }
-          if (usesRenewableHlsSource(String(msg.data?.provider ?? '')) && Number(msg.data?.code) === 410
+          if (msg.data?.provider === 'bunny-hls') {
+            const expired = msg.data.code === 410;
+            const offline = msg.data.online === false && msg.data.code === 0;
+            const time = Number(msg.data.currentTime) || currentTimeRef.current;
+            if ((expired || offline) && queueBunnyRecovery(expired, msg.data.wasPlaying === true, time)) break;
+          }
+          if (msg.data?.provider !== 'bunny-hls' && usesRenewableHlsSource(String(msg.data?.provider ?? '')) && Number(msg.data?.code) === 410
             && String(msg.data?.phase ?? '').endsWith('source_authorization')) {
             bunnyRecoveryResumeTimeRef.current = currentTimeRef.current;
             recoveryPlaybackRateRef.current = playbackRateRef.current;
@@ -1295,7 +1371,7 @@ const SecureVideoPlayerComponent = React.forwardRef<SecureVideoPlayerRef, Secure
 
     window.addEventListener('message', handleMessage);
     return () => window.removeEventListener('message', handleMessage);
-  }, [isLocalPreview, isLocalHlsPreview, localHlsPreviewEndpoint, youtubeQualityEnabled, applyStableDuration, consumeActiveSession, handlePlayerInteraction, recoverYouTubeStartup, scheduleBunnyPlaybackRecovery, sendCommand, showPersistentPlayerShadows, showTimedPlayerShadows, suspendPlaybackForInspection]);
+  }, [isLocalPreview, isLocalHlsPreview, localHlsPreviewEndpoint, youtubeQualityEnabled, applyStableDuration, consumeActiveSession, handlePlayerInteraction, queueBunnyRecovery, recoverYouTubeStartup, scheduleBunnyPlaybackRecovery, sendCommand, showPersistentPlayerShadows, showTimedPlayerShadows, suspendPlaybackForInspection]);
 
   // ── Watch tracking ──
   const [viewTracked, setViewTracked] = useState(false);
@@ -1604,6 +1680,9 @@ const SecureVideoPlayerComponent = React.forwardRef<SecureVideoPlayerRef, Secure
           const errors = apiError.response?.data?.errors ?? [];
           if (errors.includes('SESSION_SUPERSEDED')) {
             stopSessionTracking('superseded');
+          } else if (errors.includes('SESSION_EXPIRED')
+            && queueBunnyRecovery(true, isPlayingRef.current, currentTimeRef.current)) {
+            return;
           } else if (errors.includes('SESSION_EXPIRED') || errors.includes('SESSION_INVALID')) {
             stopSessionTracking('error', 'انتهت جلسة تشغيل الفيديو. أعد تحميل الفيديو للمتابعة.');
           } else if (errors.includes('DURATION_REQUIRED')) {
@@ -1631,7 +1710,7 @@ const SecureVideoPlayerComponent = React.forwardRef<SecureVideoPlayerRef, Secure
     };
     void drain.then(releaseDrain, releaseDrain);
     return drain;
-  }, [acknowledgeProgressResponse, lessonVideoId, stopSessionTracking]);
+  }, [acknowledgeProgressResponse, lessonVideoId, queueBunnyRecovery, stopSessionTracking]);
 
   flushTrackedProgressRef.current = flushTrackedProgress;
 
@@ -1774,6 +1853,7 @@ const SecureVideoPlayerComponent = React.forwardRef<SecureVideoPlayerRef, Secure
       lastTrackingTickAtRef.current = performance.now();
       if (
         event.persisted
+        && providerRef.current !== 'bunny-hls'
         && sessionExpiresAtRef.current > 0
         && sessionExpiresAtRef.current <= Date.now()
       ) {
@@ -1845,10 +1925,14 @@ const SecureVideoPlayerComponent = React.forwardRef<SecureVideoPlayerRef, Secure
   }, [chapters, duration]);
 
   // ── Load video ──
-  const loadVideo = async () => {
+  const loadVideo = async (recoverFromSessionId?: string) => {
+    pendingBunnyRef.current = null;
+    if (!recoverFromSessionId) restoringBunnyRef.current = null;
     if (bunnyRecoveryVideoIdRef.current !== lessonVideoId) {
       bunnyRecoveryVideoIdRef.current = lessonVideoId;
       bunnyRecoveryAttemptsRef.current = 0;
+      embedSessionRefreshCountRef.current = 0;
+      restoringBunnyRef.current = null;
       bunnyRecoveryResumeTimeRef.current = 0;
       currentTimeRef.current = 0;
       setCurrentTime(0);
@@ -1894,7 +1978,7 @@ const SecureVideoPlayerComponent = React.forwardRef<SecureVideoPlayerRef, Secure
         return;
       }
       const student = useAuthStore.getState().user;
-      const response = await createVideoSessionWithRetry(lessonVideoId);
+      const response = await createVideoSessionWithRetry(lessonVideoId, recoverFromSessionId);
       if (securitySuspendedRef.current) return;
       const session = response.data.data;
       trackingEnabledRef.current = !session.isPreview;
@@ -1971,6 +2055,10 @@ const SecureVideoPlayerComponent = React.forwardRef<SecureVideoPlayerRef, Secure
     } catch (err: any) {
       if (securitySuspendedRef.current) return;
       const errors = err.response?.data?.errors || [];
+      if (errors.includes('SESSION_SUPERSEDED')) {
+        setStatus('superseded');
+        return;
+      }
       if (errors.includes('WATCH_LIMIT_REACHED')) {
         setStatus('locked');
         // Use real watchInfo from the error response data (backend includes it even when locked)
@@ -1998,7 +2086,7 @@ const SecureVideoPlayerComponent = React.forwardRef<SecureVideoPlayerRef, Secure
     }
   };
 
-  reloadSessionRef.current = () => { void loadVideo(); };
+  reloadSessionRef.current = (previousId) => { void loadVideo(previousId); };
   reloadActiveEmbedRef.current = () => {
     if (securitySuspendedRef.current) return;
     const sessionId = activeSessionIdRef.current;
@@ -2367,7 +2455,7 @@ const SecureVideoPlayerComponent = React.forwardRef<SecureVideoPlayerRef, Secure
       <button
         type="button"
         className={`relative flex aspect-video w-full items-center justify-center overflow-hidden rounded-xl border border-[var(--secondary)]/30 bg-black text-white group focus-visible:ring-2 focus-visible:ring-[var(--secondary)] focus-visible:ring-offset-2 focus-visible:ring-offset-black ${className}`}
-        onClick={loadVideo}
+        onClick={() => void loadVideo()}
         aria-label="تحميل وتشغيل الفيديو"
       >
         <div className="absolute inset-0 bg-cover bg-center opacity-40 group-hover:opacity-30 transition-opacity" style={{ backgroundImage: "url('/images/lesson-placeholder.webp')" }}></div>

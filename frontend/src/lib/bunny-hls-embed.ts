@@ -190,7 +190,6 @@ ${options.vcdnPlatformSession ? '<script src="/vendor/vcdn/vcdn-hls-transport.js
     };
   }
   function checkRenewal(){if(canRenew()&&authorizationNow()>=renewalDueAt())requestSourceRenewal();}
-  document.addEventListener('visibilitychange',function(){if(!document.hidden)checkRenewal();});
   window.addEventListener('online',checkRenewal);
   var lastInteractionAt=-Infinity;
   function relayInteraction(event){var now=Date.now();if(event.type==='pointermove'&&now-lastInteractionAt<200)return;lastInteractionAt=now;post('playerInteraction');}
@@ -199,8 +198,50 @@ ${options.vcdnPlatformSession ? '<script src="/vendor/vcdn/vcdn-hls-transport.js
   function nativePlaybackError(){return 'تعذر تشغيل الفيديو على مشغل الجهاز. لم يحدد المتصفح سبب التعطل. أعد المحاولة، وإذا تكرر توقف التشغيل تواصل مع الدعم.';}
   // Receiving an incomplete segment advances its byte counter before the media clock can move.
   function downloadAdvanced(){var loaded=Number(activeDownload&&activeDownload.stats.loaded)||0;var advanced=loaded>observedDownloadBytes;observedDownloadBytes=loaded;if(advanced)downloadProgressObserved=true;return advanced;}
+  var stallStart=null,stallPath='',qualityTimer=null,lastDownshift=-Infinity;
+  var fastRelay=provider==='bunny-hls'&&!!relaySource;
+  function downshift(){
+    qualityTimer=null;
+    if(video.paused||video.ended||video.seeking||document.hidden||terminalErrorSent||stallStart===null)return;
+    if(!hls){
+      if(nativePlayback&&nativeCurrent!=='auto')loadNative(masterSource,'auto');
+      return;
+    }
+    var level=hls.currentLevel>=0?hls.currentLevel:hls.loadLevel;
+    if(!(level>0)||performance.now()-lastDownshift<15000)return;
+    lastDownshift=performance.now();
+    // Keep buffered media and let ABR take over after the next lighter fragment.
+    hls.loadLevel=-1;
+    hls.nextAutoLevel=level-1;
+    hls.nextLoadLevel=level-1;
+    emitQuality();
+  }
+  function beginStall(){
+    if(provider!=='bunny-hls'||stallStart!==null||document.hidden||video.seeking||video.paused||video.ended||!sourceReady)return;
+    stallStart=performance.now();stallPath=relayAttempted?'relay':'direct';
+    qualityTimer=setTimeout(downshift,3000);
+  }
+  function finishStall(){
+    if(qualityTimer!==null)clearTimeout(qualityTimer);
+    qualityTimer=null;
+    if(stallStart===null)return;
+    var elapsed=Math.min(120000,Math.round(performance.now()-stallStart));
+    stallStart=null;
+    if(elapsed>0)post('buffering',{phase:stallPath,elapsedMs:elapsed,online:typeof navigator==='undefined'||navigator.onLine!==false});
+  }
+  var hiddenAt=null;
+  function refreshOnReturn(){
+    if(provider==='bunny-hls'&&hiddenAt!==null&&Date.now()-hiddenAt>=60000)requestSourceRenewal();
+    else checkRenewal();
+    hiddenAt=null;
+  }
+  document.addEventListener('visibilitychange',function(){
+    if(document.hidden){hiddenAt=Date.now();finishStall();}
+    else refreshOnReturn();
+  });
+  window.addEventListener('pageshow',function(event){if(event.persisted)refreshOnReturn();});
   function clearPlaybackDeadline(){if(playbackDeadline){clearTimeout(playbackDeadline);playbackDeadline=null;}playbackWaitStartedAt=null;}
-  function failHls(status,message,phase){if(terminalErrorSent)return;var wasPlaying=playbackResume?!playbackResume.paused:!video.paused&&!video.ended;terminalErrorSent=true;var elapsedMs=Math.max(0,Math.min(120000,Date.now()-loadStartedAt));var online=typeof navigator==='undefined'||navigator.onLine!==false;var visibility=document.hidden?'hidden':'visible';if(vcdnPlatformSession)console.warn('VCDN playback stopped '+JSON.stringify({code:Number(status)||0,phase:String(phase||'unknown').slice(0,80),mediaCode:video.error?video.error.code:0}));clearRenewalTimer();if(grantExpiryTimer)clearTimeout(grantExpiryTimer);waitingLoaders.clear();if(loadDeadline)clearTimeout(loadDeadline);clearPlaybackDeadline();if(hls)try{hls.destroy()}catch(e){}video.pause();if(nativePlayback){video.removeAttribute('src');video.load();}post('error',{provider:provider,code:Number(status)||0,phase:((relayAttempted?'relay_':'')+String(phase||'unknown')).slice(0,80),elapsedMs:elapsedMs,online:online,visibility:visibility,wasPlaying:wasPlaying,message:message||hlsErrorMessage(Number(status)||0)});}
+  function failHls(status,message,phase){if(terminalErrorSent)return;finishStall();var stoppedAt=playbackResume?playbackResume.time:Number(video.currentTime)||0;var wasPlaying=playbackResume?!playbackResume.paused:!video.paused&&!video.ended;terminalErrorSent=true;var elapsedMs=Math.max(0,Math.min(120000,Date.now()-loadStartedAt));var online=typeof navigator==='undefined'||navigator.onLine!==false;var visibility=document.hidden?'hidden':'visible';if(vcdnPlatformSession)console.warn('VCDN playback stopped '+JSON.stringify({code:Number(status)||0,phase:String(phase||'unknown').slice(0,80),mediaCode:video.error?video.error.code:0}));clearRenewalTimer();if(grantExpiryTimer)clearTimeout(grantExpiryTimer);waitingLoaders.clear();if(loadDeadline)clearTimeout(loadDeadline);clearPlaybackDeadline();if(hls)try{hls.destroy()}catch(e){}video.pause();if(nativePlayback){video.removeAttribute('src');video.load();}post('error',{provider:provider,code:Number(status)||0,phase:((relayAttempted?'relay_':'')+String(phase||'unknown')).slice(0,80),elapsedMs:elapsedMs,online:online,visibility:visibility,wasPlaying:wasPlaying,currentTime:stoppedAt,message:message||hlsErrorMessage(Number(status)||0)});}
   function recoverHlsMedia(){
     if(!hls||terminalErrorSent||mediaRecoveries>=1)return false;
     playbackResume={time:Number(video.currentTime)||0,paused:video.paused,rate:video.playbackRate,volume:video.volume,muted:video.muted};
@@ -232,9 +273,9 @@ ${options.vcdnPlatformSession ? '<script src="/vendor/vcdn/vcdn-hls-transport.js
     playbackDeadline=setTimeout(function(){
       playbackDeadline=null;if(video.paused||video.ended)return;
       if(renewalAttempts>0&&(renewalRestart||waitingLoaders.size)){clearPlaybackDeadline();armPlaybackDeadline(lastLoadPhase);return;}
-      if(downloadAdvanced()&&Date.now()-playbackWaitStartedAt<maxFragmentLoadMs){armPlaybackDeadline(lastLoadPhase);return;}
+      if(downloadAdvanced()&&Date.now()-playbackWaitStartedAt<(fastRelay&&!relayAttempted?16000:maxFragmentLoadMs)){armPlaybackDeadline(lastLoadPhase);return;}
       if(!recoverRelayStall()&&!tryRelay(0))failHls(0,'توقف تحميل الفيديو ولم تصل بيانات جديدة. أعد المحاولة، وإذا استمرت المشكلة تواصل مع الدعم.','playback_timeout_'+lastLoadPhase);
-    },Math.min(relayAttempted?relayRequestTimeoutMs:15000,maxFragmentLoadMs-(Date.now()-playbackWaitStartedAt)));
+    },Math.min(relayAttempted?relayRequestTimeoutMs:(fastRelay?8000:15000),maxFragmentLoadMs-(Date.now()-playbackWaitStartedAt)));
   }
   function qualityResolution(width,height){var w=Number(width)||0,h=Number(height)||0;return w&&h?Math.min(w,h):h;}
   function hlsLevels(){if(!hls)return[];var seen={};return hls.levels.map(function(l,i){var h=qualityResolution(l.width,l.height);var label=h?String(h)+'p':String(Math.round((l.bitrate||0)/1000))+'k';return {id:String(i),label:label,height:h,bitrate:l.bitrate||0};}).filter(function(l){var k=l.height||l.bitrate;if(seen[k])return false;seen[k]=true;return true;});}
@@ -242,14 +283,19 @@ ${options.vcdnPlatformSession ? '<script src="/vendor/vcdn/vcdn-hls-transport.js
   function attachEvents(){
     video.addEventListener('loadedmetadata',function(){lastLoadPhase='metadata';restorePlayback();ready();post('durationChange',state());});
     video.addEventListener('canplay',function(){lastLoadPhase='canplay';ready();clearPlaybackDeadline();});
-    video.addEventListener('seeking',function(){lastMediaTime=Number(video.currentTime)||0;});
-    video.addEventListener('timeupdate',function(){if(playbackResume)return;var current=Number(video.currentTime)||0;if(current>lastMediaTime+.01){clearPlaybackDeadline();if(current-relayRecoveryMediaTime>=20)relayStallRecoveries=0;}lastMediaTime=current;post('timeUpdate',state());});
+    video.addEventListener('seeking',function(){finishStall();lastMediaTime=Number(video.currentTime)||0;});
+    video.addEventListener('timeupdate',function(){if(playbackResume)return;var current=Number(video.currentTime)||0;if(current>lastMediaTime+.01){finishStall();clearPlaybackDeadline();if(current-relayRecoveryMediaTime>=20)relayStallRecoveries=0;}lastMediaTime=current;post('timeUpdate',state());});
     video.addEventListener('play',function(){checkRenewal();armPlaybackDeadline('play');post('stateChange',state());});
-    video.addEventListener('pause',function(){clearPlaybackDeadline();post('stateChange',state());});
-    video.addEventListener('ended',function(){clearPlaybackDeadline();post('stateChange',state());});
-    video.addEventListener('waiting',function(){if(!video.paused)armPlaybackDeadline('waiting');post('stateChange',{state:3,isPlaying:false,provider:provider});});
+    video.addEventListener('pause',function(){if(!playbackResume)finishStall();clearPlaybackDeadline();post('stateChange',state());});
+    video.addEventListener('ended',function(){finishStall();clearPlaybackDeadline();post('stateChange',state());});
+    video.addEventListener('waiting',function(){
+      beginStall();
+      if(provider==='bunny-hls'&&!video.paused&&typeof navigator!=='undefined'&&navigator.onLine===false){
+        failHls(0,undefined,'offline');return;
+      }
+      if(!video.paused)armPlaybackDeadline('waiting');post('stateChange',{state:3,isPlaying:false,provider:provider});});
     video.addEventListener('stalled',function(){if(!video.paused)armPlaybackDeadline('stalled');if(video.readyState<3)post('stateChange',{state:3,isPlaying:false,provider:provider});});
-    video.addEventListener('playing',function(){clearPlaybackDeadline();post('stateChange',state());});
+    video.addEventListener('playing',function(){finishStall();clearPlaybackDeadline();post('stateChange',state());});
     video.addEventListener('ratechange',function(){post('playbackRateChange',{playbackRate:video.playbackRate,provider:provider});});
     video.addEventListener('error',function(){if(terminalErrorSent)return;if(provider==='bunny-hls'&&video.error&&(video.error.code===2||video.error.code===3)&&recoverHlsMedia())return;var message=vcdnPlatformSession&&video.error&&video.error.code===3?'المتصفح لم يتمكن من فك ترميز فيديو VCDN. جرّب نسخة أخرى من الفيديو، أو أعد رفعه بصيغة MP4 بترميز H.264.':(nativePlayback?nativePlaybackError():undefined);failHls(0,message,nativePlayback?'native_media_error':'media_error');});
   }
@@ -260,19 +306,24 @@ ${options.vcdnPlatformSession ? '<script src="/vendor/vcdn/vcdn-hls-transport.js
   post('providerLoaded',{provider:provider,signedSourceExpiresAtMs:signedSourceExpiresAtMs,sourceRenewal:window.Hls&&window.Hls.isSupported()?'in-place':'native'});
   var loadStartedAt=Date.now();var loadMilestones={};
   function armLoadDeadline(budget){
+    if(fastRelay&&!relayAttempted)budget=Math.min(budget||12000,12000);
     if(loadDeadline)clearTimeout(loadDeadline);
     loadDeadline=setTimeout(function(){
       loadDeadline=null;
       if(renewalAttempts>0&&waitingLoaders.size){loadStartedAt=Date.now();armLoadDeadline(20000);return;}
-      if(downloadAdvanced()&&Date.now()-loadStartedAt<maxFragmentLoadMs){armLoadDeadline(20000);return;}
+      if(downloadAdvanced()&&Date.now()-loadStartedAt<(fastRelay&&!relayAttempted?24000:maxFragmentLoadMs)){armLoadDeadline(20000);return;}
       if(tryRelay(0))return;
       failHls(0,'انتهت مهلة تجهيز فيديو ${providerLabel} HLS قبل وصول بيانات التشغيل. أعد المحاولة، وإذا استمر التحميل تواصل مع الدعم.','load_timeout_'+lastLoadPhase);
     },Math.max(0,Math.min(Math.max(budget||20000,relayAttempted?relayRequestTimeoutMs:0),((relayAttempted||downloadProgressObserved)?maxFragmentLoadMs:60000)-(Date.now()-loadStartedAt))));
   }
   function loadProgress(phase,budget){if(sourceReady||terminalErrorSent||loadMilestones[phase])return;loadMilestones[phase]=true;lastLoadPhase=phase;armLoadDeadline(budget);}
   function tryRelay(status){
-    if(status!==0||relayAttempted||!relaySource||terminalErrorSent)return false;
-    playbackResume={time:Number(video.currentTime)||0,paused:video.paused,rate:video.playbackRate,volume:video.volume,muted:video.muted};sourceReady=false;
+    if(status===0&&provider==='bunny-hls'&&typeof navigator!=='undefined'&&navigator.onLine===false){
+      failHls(0,undefined,'offline');return true;
+    }
+    if((status!==0&&status!==408&&!(status>=500&&status<=599))||relayAttempted||!relaySource||terminalErrorSent)return false;
+    if(stallStart!==null)stallPath='fallback';
+    playbackResume=playbackResume||{time:Number(video.currentTime)||0,paused:video.paused,rate:video.playbackRate,volume:video.volume,muted:video.muted};sourceReady=false;
     relayAttempted=true;clearRenewalTimer();waitingLoaders.clear();if(loadDeadline)clearTimeout(loadDeadline);clearPlaybackDeadline();if(hls){var previousHls=hls;hls=null;previousHls.destroy();}
     source=new URL(relaySource,location.origin).toString();masterSource=source;lastLoadPhase='relay_manifest';loadStartedAt=Date.now();loadMilestones={};
     activeDownload=null;observedDownloadBytes=0;downloadProgressObserved=false;
@@ -282,7 +333,7 @@ ${options.vcdnPlatformSession ? '<script src="/vendor/vcdn/vcdn-hls-transport.js
   if(window.Hls&&window.Hls.isSupported()){
     try{
       var playlistPolicy=loadPolicy(relayAttempted?relayRequestTimeoutMs:20000);
-      hls=new window.Hls({loader:renewableLoader(),enableWorker:true,capLevelToPlayerSize:true,preferManagedMediaSource:true,startLevel:-1,startPosition:playbackResume?playbackResume.time:-1,manifestLoadPolicy:playlistPolicy,playlistLoadPolicy:playlistPolicy,keyLoadPolicy:playlistPolicy,fragLoadPolicy:loadPolicy(maxFragmentLoadMs)});hls.loadSource(source);hls.attachMedia(video);scheduleRenewal();
+      hls=new window.Hls({loader:renewableLoader(),enableWorker:true,capLevelToPlayerSize:true,preferManagedMediaSource:true,startLevel:relayAttempted?0:-1,startPosition:playbackResume?playbackResume.time:-1,manifestLoadPolicy:playlistPolicy,playlistLoadPolicy:playlistPolicy,keyLoadPolicy:playlistPolicy,fragLoadPolicy:loadPolicy(maxFragmentLoadMs)});hls.loadSource(source);hls.attachMedia(video);scheduleRenewal();
       var loadingInstance=hls;
       hls.on(window.Hls.Events.FRAG_LOADING,function(_,download){if(hls!==loadingInstance)return;activeDownload=download.part||download.frag;observedDownloadBytes=0;});
       hls.on(window.Hls.Events.MANIFEST_PARSED,function(){if(hls!==loadingInstance)return;loadProgress('manifest_parsed',20000);emitQuality();});
@@ -301,7 +352,7 @@ ${options.vcdnPlatformSession ? '<script src="/vendor/vcdn/vcdn-hls-transport.js
   }else failHls(0,'المتصفح لا يدعم تشغيل HLS. حدّث Chrome وAndroid System WebView ثم أعد المحاولة.');
   }
   function startNativePlayer(){
-    lastLoadPhase='native_manifest';var requestedSource=source;fetch(source,{credentials:'same-origin',referrerPolicy:'strict-origin-when-cross-origin'}).then(function(r){if(requestedSource!==source)return '';if(!r.ok){failHls(r.status,undefined,'native_manifest_http');return '';}return r.text();}).then(function(text){if(requestedSource!==source||terminalErrorSent||!text)return;lastLoadPhase='native_media';parseNativeMaster(text);video.src=source;video.load()}).catch(function(){if(requestedSource===source&&!tryRelay(0))failHls(0,undefined,'native_manifest_network')});
+    lastLoadPhase='native_manifest';var requestedSource=source;fetch(source,{credentials:'same-origin',referrerPolicy:'strict-origin-when-cross-origin'}).then(function(r){if(requestedSource!==source)return '';if(!r.ok){if(!tryRelay(r.status))failHls(r.status,undefined,'native_manifest_http');return '';}return r.text();}).then(function(text){if(requestedSource!==source||terminalErrorSent||!text)return;lastLoadPhase='native_media';parseNativeMaster(text);video.src=source;video.load()}).catch(function(){if(requestedSource===source&&!tryRelay(0))failHls(0,undefined,'native_manifest_network')});
   }
   armLoadDeadline();startPlayer();
   window.addEventListener('message',function(event){

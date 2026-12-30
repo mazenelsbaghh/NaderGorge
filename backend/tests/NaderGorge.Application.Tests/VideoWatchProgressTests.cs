@@ -722,6 +722,25 @@ public class VideoWatchProgressTests
     }
 
     [Fact]
+    public async Task ExpiredTabCanResumeOnceAndCannotReplaceTheNewSession()
+    {
+        await using var db = TestAppDbContextFactory.Create();
+        var fixture = await SeedFixtureAsync(db, maxWatchCount: 3);
+        var previous = await db.VideoPlaybackSessions.SingleAsync();
+        previous.ExpiresAt = DateTime.UtcNow.AddMinutes(-1);
+        await db.SaveChangesAsync();
+        var handler = new CreateVideoSessionCommandHandler(db, AllowAccess.Instance, FakeEncryption.Instance);
+        var request = new CreateVideoSessionCommand(fixture.Video.Id, fixture.UserId, RecoverFromSessionId: fixture.SessionId);
+
+        var resumed = await handler.Handle(request, default);
+        Assert.True(resumed.Success, resumed.Message);
+        var stale = await handler.Handle(request, default);
+        Assert.Contains("SESSION_SUPERSEDED", stale.Errors!);
+        Assert.False((await db.VideoPlaybackSessions.SingleAsync(s => s.Id == resumed.Data!.SessionId)).IsSuperseded);
+        Assert.Equal(2, await db.VideoPlaybackSessions.CountAsync());
+    }
+
+    [Fact]
     public async Task CreateVideoSession_AlwaysCreatesNewestSession_AndSupersedesPriorSession()
     {
         await using var db = TestAppDbContextFactory.Create();

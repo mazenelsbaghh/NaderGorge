@@ -97,10 +97,10 @@ window.YT = { PlayerState: { PLAYING: 1 }, Player: function(id, options) {
   this.getAvailableQualityLevels = () => [];
   this.getPlaybackQuality = () => 'auto';
   this.playVideo = () => options.events.onAutoplayBlocked();
-  this.pauseVideo = () => { state = 2; options.events.onStateChange({ data: state }); };
+  this.pauseVideo = () => { state = 2; options.events.onStateChange({ data: state, target: this }); };
   window.addEventListener('message', event => {
     if (event.source !== iframe.contentWindow || event.origin !== 'https://youtube.test' || event.data !== 'native-play') return;
-    state = 1; options.events.onStateChange({ data: state });
+    state = 1; options.events.onStateChange({ data: state, target: this });
   });
   iframe.onload = () => options.events.onReady({ target: this });
 } };

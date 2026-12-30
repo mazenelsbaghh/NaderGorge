@@ -63,7 +63,7 @@ export interface WatchProgressResponse {
 
 export interface VideoPlaybackClientEvent {
   provider: 'bunny-hls' | 'bunny' | 'youtube';
-  event: 'playback-error' | 'bridge-timeout';
+  event: 'playback-error' | 'bridge-timeout' | 'buffering';
   phase: string;
   statusCode: number;
   elapsedMs?: number;
@@ -159,9 +159,9 @@ export const videoSessionService = {
     });
   },
 
-  createSession: (lessonVideoId: string) => {
+  createSession: (lessonVideoId: string, recoverFromSessionId?: string) => {
     return apiClient.post<{ data: VideoSession }>('/student/video-session', {
-      lessonVideoId,
+      lessonVideoId, recoverFromSessionId,
     });
   },
 
@@ -170,7 +170,7 @@ export const videoSessionService = {
   },
 
   reportClientEvent: (sessionId: string, event: VideoPlaybackClientEvent) => {
-    return apiClient.post(`/student/video-session/${sessionId}/client-event`, event);
+    return apiClient.post(`/student/video-session/${sessionId}/client-event`, event, { suppressErrorToast: true });
   },
 
   requestExtraWatch: (lessonVideoId: string, reason: string) => {

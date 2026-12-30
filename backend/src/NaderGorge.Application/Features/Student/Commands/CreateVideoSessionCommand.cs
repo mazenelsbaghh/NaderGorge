@@ -21,7 +21,8 @@ public record CreateVideoSessionCommand(
     Guid LessonVideoId,
     Guid UserId,
     string? IpAddress = null,
-    VideoSessionMode Mode = VideoSessionMode.Standard) : IRequest<ApiResponse<VideoSessionDto>>;
+    VideoSessionMode Mode = VideoSessionMode.Standard,
+    Guid? RecoverFromSessionId = null) : IRequest<ApiResponse<VideoSessionDto>>;
 
 public record VideoSessionDto(
     Guid SessionId,
@@ -299,6 +300,16 @@ public class CreateVideoSessionCommandHandler : IRequestHandler<CreateVideoSessi
                         && !s.IsSuperseded
                         && s.ExpiresAt > now)
             .ToListAsync(ct);
+
+        // An expired background tab must never replace a newer active session.
+        if (request.RecoverFromSessionId is Guid previousId)
+        {
+            var expiredOwner = await _db.VideoPlaybackSessions.AsNoTracking().AnyAsync(
+                s => s.Id == previousId && s.UserId == request.UserId
+                    && s.LessonVideoId == request.LessonVideoId && !s.IsSuperseded && s.ExpiresAt <= now, ct);
+            if (!expiredOwner || priorActiveSessions.Count != 0)
+                return ApiResponse<VideoSessionDto>.Fail("Playback session changed", ["SESSION_SUPERSEDED"]);
+        }
 
         foreach (var priorSession in priorActiveSessions)
         {

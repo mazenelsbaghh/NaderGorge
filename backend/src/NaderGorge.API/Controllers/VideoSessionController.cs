@@ -62,7 +62,8 @@ public partial class VideoSessionController : ControllerBase
             userId,
             GetIpAddress(),
             VideoPlaybackAuthorization.CanPreview(User)
-                ? VideoSessionMode.AdminPreview : VideoSessionMode.Standard
+                ? VideoSessionMode.AdminPreview : VideoSessionMode.Standard,
+            request.RecoverFromSessionId
         );
 
         var creationStartedAt = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -76,6 +77,8 @@ public partial class VideoSessionController : ControllerBase
 
         if (result.Success)
             return Ok(result);
+
+        if (result.Errors?.Contains("SESSION_SUPERSEDED") == true) return Conflict(result);
 
         // Map common errors
         if (result.Errors != null && result.Errors.Contains("VIDEO_NOT_FOUND")) return NotFound(result);
@@ -307,6 +310,7 @@ public class TrackProgressSegmentRequest
 
 public class CreateVideoSessionRequest
 {
+    public Guid? RecoverFromSessionId { get; set; }
     public Guid LessonVideoId { get; set; }
 }
 
@@ -328,6 +332,9 @@ public sealed partial class VideoPlaybackClientEventRequest
     public bool IsValid() =>
         ((string.Equals(Provider, "bunny-hls", StringComparison.Ordinal)
           && string.Equals(Event, "playback-error", StringComparison.Ordinal))
+         || (Provider == "bunny-hls" && Event == "buffering" && StatusCode == 0
+             && ElapsedMs is >= 1 and <= 120000 && Visibility == "visible"
+             && Phase is "direct" or "relay" or "fallback")
          || (string.Equals(Provider, "bunny", StringComparison.Ordinal)
           && string.Equals(Event, "bridge-timeout", StringComparison.Ordinal))
          || (string.Equals(Provider, "youtube", StringComparison.Ordinal)

@@ -230,6 +230,23 @@ public sealed partial class VideoSessionControllerTests
         Assert.DoesNotContain("bcdn_token", diagnostic, StringComparison.OrdinalIgnoreCase);
     }
 
+    [Theory]
+    [InlineData("direct", 1800, true)]
+    [InlineData("relay", 120000, true)]
+    [InlineData("fallback", 12500, true)]
+    [InlineData("unknown", 1800, false)]
+    [InlineData("relay", 120001, false)]
+    [InlineData("direct", 0, false)]
+    public void BufferingReportsAcceptOnlyBoundedPlaybackMeasurements(string phase, int duration, bool valid)
+    {
+        var report = new VideoPlaybackClientEventRequest
+        {
+            Provider = "bunny-hls", Event = "buffering", Phase = phase,
+            ElapsedMs = duration, Visibility = "visible"
+        };
+        Assert.Equal(valid, report.IsValid());
+    }
+
     [Fact]
     public async Task Incident20260904_OwnedBunnyBridgeTimeout_LogsBoundedDiagnostic()
     {

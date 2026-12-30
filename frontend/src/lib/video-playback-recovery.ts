@@ -24,6 +24,24 @@ export function isBunnyPlaybackStable(readyAtMs: number, nowMs: number): boolean
   return readyAtMs > 0 && nowMs - readyAtMs >= BUNNY_PLAYBACK_STABILITY_WINDOW_MS;
 }
 
+export type BunnyRecovery = {
+  sessionId: string;
+  expired: boolean;
+  time: number;
+  rate: number;
+  playing: boolean;
+};
+
+export function bunnyRecoveryAction(
+  recovery: BunnyRecovery,
+  activeId: string | null,
+  state: { visible: boolean; online: boolean; blocked: boolean },
+) {
+  if (state.blocked || recovery.sessionId !== activeId) return 'cancel';
+  if (!state.visible || !state.online) return 'wait';
+  return recovery.expired ? 'replace' : 'reconnect';
+}
+
 export function isCurrentVideoSession(responseSessionId: string, activeSessionId: string | null): boolean {
   return responseSessionId === activeSessionId;
 }

@@ -4,6 +4,7 @@ import test from 'node:test';
 import {
   BUNNY_PLAYBACK_STABILITY_WINDOW_MS,
   MAX_BUNNY_PLAYBACK_RECOVERY_ATTEMPTS,
+  bunnyRecoveryAction,
   canRetryBunnyPlayback,
   isBunnyPlaybackError,
   isBunnyPlaybackStable,
@@ -11,6 +12,18 @@ import {
   isExpiredHlsSourceError,
   shouldRenewHlsSource,
 } from './video-playback-recovery.ts';
+
+test('reconnect keeps the active session and only replaces a confirmed expired one on foreground return', () => {
+  const active = { sessionId: 'first', expired: false, time: 61, rate: 1.5, playing: false };
+  const state = { online: true, visible: true, blocked: false };
+  assert.equal(bunnyRecoveryAction(active, 'first', { ...state, online: false }), 'wait');
+  assert.equal(bunnyRecoveryAction(active, 'first', state), 'reconnect');
+  const expired = { ...active, expired: true };
+  assert.equal(bunnyRecoveryAction(expired, 'first', { ...state, visible: false }), 'wait');
+  assert.equal(bunnyRecoveryAction(expired, 'first', state), 'replace');
+  assert.equal(bunnyRecoveryAction(expired, 'second', state), 'cancel');
+  assert.equal(bunnyRecoveryAction(expired, 'first', { ...state, blocked: true }), 'cancel');
+});
 
 test('2026-09-12 a renewed session refreshes its expiring HLS source before fragment rejection', () => {
   for (const [signedExpiry, sessionExpiry, now, expected] of [

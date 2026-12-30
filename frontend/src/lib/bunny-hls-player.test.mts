@@ -10,7 +10,7 @@ import { generateBunnyHlsEmbedHtml, generateDirectHlsEmbedHtml } from './bunny-h
 type PlayerMessage = {
   source?: string;
   type?: string;
-  data?: { code?: number; message?: string; phase?: string; provider?: string; wasPlaying?: boolean; signedSourceExpiresAtMs?: number; currentTime?: number; duration?: number; native?: boolean; sourceRenewal?: string; levels?: Array<{ id: string; label: string }>; currentQuality?: string };
+  data?: { elapsedMs?: number; code?: number; message?: string; phase?: string; provider?: string; wasPlaying?: boolean; signedSourceExpiresAtMs?: number; currentTime?: number; duration?: number; native?: boolean; sourceRenewal?: string; levels?: Array<{ id: string; label: string }>; currentQuality?: string };
 };
 
 type HlsRuntime = 'hlsjs' | 'native-apple';
@@ -39,6 +39,8 @@ async function runHlsPlayer(runtime: HlsRuntime = 'hlsjs', nativeManifestStatus 
   let nativeRequests = 0;
   const nativeRequestUrls: string[] = [];
   const timers: Array<{ callback: () => void; active: boolean; due: number }> = [];
+  const network = { onLine: true };
+  const visibility = { hidden: false };
   const video = {
     error: null as { code: number } | null,
     currentTime: 0,
@@ -79,6 +81,7 @@ async function runHlsPlayer(runtime: HlsRuntime = 'hlsjs', nativeManifestStatus 
     autoLevelEnabled = true;
     currentLevel = -1;
     nextLevel = -1;
+    nextLoadLevel = -1;
     startLoadCalls = 0;
     destroyCalls = 0;
     mediaRecoveryCalls = 0;
@@ -126,7 +129,9 @@ async function runHlsPlayer(runtime: HlsRuntime = 'hlsjs', nativeManifestStatus 
     Date: { now: () => now + deviceClockOffset },
     performance: { now: () => now },
     clearTimeout(timer: { active: boolean }) { timer.active = false; },
+    navigator: network,
     document: {
+      get hidden() { return visibility.hidden; },
       addEventListener(name: string, listener: (event: { type: string }) => void) { documentListeners.set(name, listener); },
       getElementById(id: string) {
         return id === 'video' ? video : { style: { transform: '' } };
@@ -160,6 +165,11 @@ async function runHlsPlayer(runtime: HlsRuntime = 'hlsjs', nativeManifestStatus 
   });
 
   return {
+    network,
+    setHidden(hidden: boolean) {
+      visibility.hidden = hidden;
+      documentListeners.get('visibilitychange')?.({ type: 'visibilitychange' });
+    },
     setDeviceClockOffset(offset: number) { deviceClockOffset = offset; },
     emitFatalNetworkError(status: number) {
       hlsListeners.get('error')?.(null, {
@@ -679,6 +689,64 @@ test('VCDN PNG delivery rejects native-only browsers rather than silently loadin
   const player = await runHlsPlayer('native-apple', 200, '', { platformSource: vcdnPlatformSource });
   assert.equal(player.nativeRequests(), 0);
   assert.equal(player.messages.find(message => message.type === 'error')?.data?.phase, 'vcdn_transport_unsupported');
+});
+
+test('a foreground stall steps down once and switches to the relay at eight seconds without losing position', async () => {
+  const player = await runHlsPlayer('hlsjs', 200, '/api/video/hls?s=test');
+  player.triggerVideoEvent('loadedmetadata');
+  player.setMediaTime(74.25);
+  player.triggerVideoEvent('playing');
+  player.hls()!.currentLevel = 2;
+  player.triggerVideoEvent('waiting');
+  player.advanceTime(3000);
+  assert.equal(player.hls()!.nextLoadLevel, 1);
+  player.triggerVideoEvent('waiting');
+  player.advanceTime(5000);
+  assert.equal(player.hlsInstances.length, 2);
+  assert.equal(player.hlsInstances[1].config.startPosition, 74.25);
+  assert.equal(player.hlsInstances[1].config.startLevel, 0);
+  player.advanceTime(1000);
+  player.triggerVideoEvent('loadedmetadata');
+  player.triggerVideoEvent('playing');
+  const stalls = player.messages.filter(m => m.type === 'buffering');
+  assert.equal(stalls.length, 1);
+  assert.equal(stalls[0].data?.phase, 'fallback');
+  assert.equal(stalls[0].data?.elapsedMs, 9000);
+});
+
+test('offline interruption retains the exact time and running state before teardown', async () => {
+  const player = await runHlsPlayer();
+  player.triggerVideoEvent('loadedmetadata');
+  player.triggerVideoEvent('playing');
+  player.setMediaTime(89.5);
+  player.network.onLine = false;
+  player.triggerVideoEvent('waiting');
+  const stopped = player.messages.find(m => m.type === 'error')?.data;
+  assert.equal(stopped?.currentTime, 89.5);
+  assert.equal(stopped?.wasPlaying, true);
+  assert.equal(stopped?.phase, 'offline');
+});
+
+test('a paused tab revalidates on return without counting background time as buffering', async () => {
+  const player = await runHlsPlayer('hlsjs', 200, '', signedPlaylist(1800));
+  player.triggerVideoEvent('loadedmetadata');
+  player.triggerVideoEvent('pause');
+  player.triggerVideoEvent('waiting');
+  player.setHidden(true);
+  player.advanceTime(61000);
+  player.setHidden(false);
+  assert.equal(player.messages.filter(m => m.type === 'renewSourceRequired').length, 1);
+  assert.equal(player.messages.some(m => m.type === 'buffering'), false);
+  assert.equal(player.video.paused, true);
+});
+
+test('a stalled CDN startup hands over at twelve seconds and a forbidden response never does', async () => {
+  const player = await runHlsPlayer('hlsjs', 200, '/api/video/hls?s=test');
+  player.advanceTime(12000);
+  assert.equal(player.hlsInstances.length, 2);
+  player.emitFatalNetworkError(403);
+  assert.equal(player.messages.find(m => m.type === 'error')?.data?.code, 403);
+  assert.equal(player.hlsInstances.length, 2);
 });
 
 function signedPlaylist(expires: number, token = 'initial', videoId = renewableVideoId) {
