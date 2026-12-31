@@ -197,6 +197,66 @@ public sealed class ExamDeactivationProductionRegressionTests
         Assert.Null(followingLessonDetail.Data.BlockingExamId);
     }
 
+    [Theory]
+    [InlineData(500, false, true)]
+    [InlineData(499, false, false)]
+    [InlineData(714, false, true)]
+    [InlineData(714, true, false)]
+    public async Task Pending_score_uses_assigned_pass_mark_for_homework_and_next_exam(
+        int hundredths, bool expired, bool allowed)
+    {
+        await using var db = TestAppDbContextFactory.Create();
+        var fixture = await SeedDisabledLessonExamAsync(db);
+        var exam = await db.Exams.SingleAsync(x => x.Id == fixture.ExamId);
+        exam.IsActive = true;
+        var nextExam = await AddCurrentExamAsync(db, fixture);
+        var pending = new StudentExamAttempt
+        {
+            UserId = fixture.StudentId, ExamId = exam.Id, StartedAt = DateTime.UtcNow.AddMinutes(-10),
+            SubmittedAt = DateTime.UtcNow, ScoreAchieved = hundredths / 100m, IsTimeExpired = expired,
+            Evaluation = ExamAccessPolicy.PendingReviewEvaluation,
+            DefinitionSnapshotJson = Features.Assessments.AssessmentDefinitionSnapshot.FromExam(exam).ToJson()
+        };
+        db.StudentExamAttempts.Add(pending);
+        exam.PassingScore = 9;
+        var homework = new NaderGorge.Domain.Entities.Homework.Homework
+        {
+            LessonId = fixture.FirstLessonId, Title = "Practice", TotalScore = 1,
+            IsActive = true, IsMandatory = false
+        };
+        var question = new NaderGorge.Domain.Entities.Homework.HomeworkQuestion
+        {
+            HomeworkId = homework.Id, BodyText = "Choose A", PointsActive = 1,
+            QuestionType = NaderGorge.Domain.Entities.Homework.QuestionType.MCQ,
+            PossibleAnswers = ["A", "B"], CorrectAnswerKey = "A"
+        };
+        db.Homeworks.Add(homework);
+        db.HomeworkQuestions.Add(question);
+        await db.SaveChangesAsync();
+        var scope = new AcademicScopeService(db);
+        var archives = new ContentArchiveAccessService(db);
+        var access = new AccessCheckService(db, scope, archives);
+        var details = new GetLessonDetailQueryHandler(db, access, new TeacherAuthorizationService(db), scope, archives);
+        var current = await details.Handle(new(fixture.FirstLessonId, fixture.StudentId), default);
+        var next = await details.Handle(new(fixture.SecondLessonId, fixture.StudentId), default);
+        Assert.Equal("PendingReview", current.Data!.ExamStatus);
+        Assert.Equal(!allowed, next.Data!.IsExamLocked);
+
+        var started = await new Features.Homework.Queries.StartHomeworkAttemptQueryHandler(db, access)
+            .Handle(new(homework.Id, fixture.StudentId), default);
+        var submitted = await new Features.Homework.Commands.SubmitHomeworkCommandHandler(
+                db, new NoOpPublisher(), access, new NoOpJobEnqueuer())
+            .Handle(new(homework.Id, fixture.StudentId, [new(question.Id, "A")]), default);
+        var following = await new StartExamAttemptCommandHandler(db, access, archiveAccess: archives)
+            .Handle(new(nextExam.Id, fixture.StudentId), default);
+        Assert.Equal(allowed, started.Success);
+        Assert.Equal(allowed, submitted.Success);
+        Assert.Equal(allowed, following.Success);
+        var stored = await db.StudentExamAttempts.AsNoTracking().SingleAsync(x => x.Id == pending.Id);
+        Assert.False(stored.IsPassed);
+        Assert.Equal(ExamAccessPolicy.PendingReviewEvaluation, stored.Evaluation);
+    }
+
     [Fact]
     public async Task Pending_essay_review_unlocks_following_lesson_without_marking_exam_passed()
     {

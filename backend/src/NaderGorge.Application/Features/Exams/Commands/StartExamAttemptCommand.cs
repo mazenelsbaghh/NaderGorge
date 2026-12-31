@@ -130,8 +130,8 @@ public class StartExamAttemptCommandHandler : IRequestHandler<StartExamAttemptCo
                     var prevExam = await _db.Exams.FindAsync(new object[] { previousLesson.ExamId.Value }, ct);
                     if (prevExam != null && prevExam.IsActive && prevExam.IsMandatory)
                     {
-                        var passedExam = await _db.StudentExamAttempts
-                            .AnyAsync(a => a.UserId == request.UserId && a.ExamId == previousLesson.ExamId.Value && a.IsPassed, ct);
+                        var passedExam = await ExamAccessPolicy.MeetsPassRequirementAsync(
+                            _db, request.UserId, previousLesson.ExamId.Value, ct);
 
                         if (!passedExam)
                         {

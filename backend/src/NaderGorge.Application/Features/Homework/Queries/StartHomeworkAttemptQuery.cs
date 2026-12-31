@@ -96,8 +96,8 @@ public class StartHomeworkAttemptQueryHandler : IRequestHandler<StartHomeworkAtt
                     var exam = await _dbContext.Exams.FindAsync(new object[] { previousLesson.ExamId.Value }, ct);
                     if (exam != null && exam.IsActive && exam.IsMandatory)
                     {
-                        var passedExam = await _dbContext.StudentExamAttempts
-                            .AnyAsync(a => a.UserId == request.StudentId && a.ExamId == previousLesson.ExamId.Value && a.IsPassed, ct);
+                        var passedExam = await ExamAccessPolicy.MeetsPassRequirementAsync(
+                            _dbContext, request.StudentId, previousLesson.ExamId.Value, ct);
 
                         if (!passedExam)
                         {
@@ -146,8 +146,8 @@ public class StartHomeworkAttemptQueryHandler : IRequestHandler<StartHomeworkAtt
                     var currentExam = await _dbContext.Exams.FindAsync(new object[] { lesson.ExamId.Value }, ct);
                     if (currentExam != null && currentExam.IsActive && currentExam.IsMandatory)
                     {
-                        var passedCurrentExam = await _dbContext.StudentExamAttempts
-                            .AnyAsync(a => a.UserId == request.StudentId && a.ExamId == lesson.ExamId.Value && a.IsPassed, ct);
+                        var passedCurrentExam = await ExamAccessPolicy.MeetsPassRequirementAsync(
+                            _dbContext, request.StudentId, lesson.ExamId.Value, ct);
 
                         if (!passedCurrentExam)
                         {

@@ -639,9 +639,8 @@ public class GetLessonDetailQueryHandler : IRequestHandler<GetLessonDetailQuery,
                 var prevExam = await _db.Exams.FindAsync(new object[] { previousLesson.ExamId.Value }, ct);
                 if (prevExam != null && prevExam.IsActive && prevExam.IsMandatory)
                 {
-                    var passedPrevExam = await _db.StudentExamAttempts
-                        .AnyAsync(a => a.UserId == request.UserId && a.ExamId == previousLesson.ExamId.Value &&
-                            (a.IsPassed || a.Evaluation == ExamAccessPolicy.PendingReviewEvaluation), ct);
+                    var passedPrevExam = await ExamAccessPolicy.MeetsPassRequirementAsync(
+                        _db, request.UserId, previousLesson.ExamId.Value, ct);
 
                     if (!passedPrevExam)
                     {
@@ -681,6 +680,10 @@ public class GetLessonDetailQueryHandler : IRequestHandler<GetLessonDetailQuery,
                 if (latestAttempt == null)
                 {
                     examStatus = "NotAttempted";
+                }
+                else if (latestAttempt.Evaluation == ExamAccessPolicy.PendingReviewEvaluation)
+                {
+                    examStatus = "PendingReview";
                 }
                 else if (latestAttempt.Evaluation != null)
                 {

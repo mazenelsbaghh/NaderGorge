@@ -72,8 +72,8 @@ public class SubmitHomeworkCommandHandler : IRequestHandler<SubmitHomeworkComman
                     var exam = await _dbContext.Exams.FindAsync(new object[] { previousLesson.ExamId.Value }, cancellationToken);
                     if (exam != null && exam.IsActive && exam.IsMandatory)
                     {
-                        var passedExam = await _dbContext.StudentExamAttempts
-                            .AnyAsync(a => a.UserId == request.StudentId && a.ExamId == previousLesson.ExamId.Value && a.IsPassed, cancellationToken);
+                        var passedExam = await ExamAccessPolicy.MeetsPassRequirementAsync(
+                            _dbContext, request.StudentId, previousLesson.ExamId.Value, cancellationToken);
 
                         if (!passedExam)
                         {
@@ -112,8 +112,8 @@ public class SubmitHomeworkCommandHandler : IRequestHandler<SubmitHomeworkComman
                 var currentExam = await _dbContext.Exams.FindAsync(new object[] { lesson.ExamId.Value }, cancellationToken);
                 if (currentExam != null && currentExam.IsActive && currentExam.IsMandatory)
                 {
-                    var passedCurrentExam = await _dbContext.StudentExamAttempts
-                        .AnyAsync(a => a.UserId == request.StudentId && a.ExamId == lesson.ExamId.Value && a.IsPassed, cancellationToken);
+                    var passedCurrentExam = await ExamAccessPolicy.MeetsPassRequirementAsync(
+                        _dbContext, request.StudentId, lesson.ExamId.Value, cancellationToken);
 
                     if (!passedCurrentExam)
                     {

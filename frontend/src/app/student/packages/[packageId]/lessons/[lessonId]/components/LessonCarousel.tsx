@@ -48,6 +48,7 @@ interface LessonCarouselProps {
     homeworkPassed?: boolean;
     examId?: string;
     examPassed?: boolean;
+    examPending?: boolean;
     isExamLocked?: boolean;
     examLockedReason?: string;
     lessonPrice?: number;
@@ -159,12 +160,14 @@ export function LessonCarousel({
     homeworkPassed,
     examId,
     examPassed,
+    examPending,
     lessonPrice
 }: LessonCarouselProps) {
     const router = useRouter();
     const params = useParams();
     const lessonId = params?.lessonId as string;
     const packageId = params?.packageId as string;
+    const examLabel = examPassed ? "الاختبار مجتاز" : examPending ? "قيد التصحيح" : "اختبار الدرس";
     const precedingVideoExamLocked = videos.slice(0, activeStep).some(v => v.isExamLocked);
     const homeworkComingSoonLabel = getHomeworkComingSoonLabel(homeworkComingSoonOn);
 
@@ -240,10 +243,10 @@ export function LessonCarousel({
                                                     ? "bg-gray-500/10 text-gray-400 border border-gray-500/20 opacity-60 cursor-not-allowed"
                                                     : "bg-[var(--admin-primary)] text-[var(--admin-primary-contrast)] hover:bg-[var(--admin-primary-strong)]"
                                             )}
-                                            title={examPassed ? "الاختبار مجتاز" : "ابدأ اختبار الدرس"}
+                                            title={examLabel}
                                         >
                                             <Award className="h-3.5 w-3.5 shrink-0" />
-                                            <span>{examPassed ? "الاختبار مجتاز" : "اختبار الدرس"}</span>
+                                            <span>{examLabel}</span>
                                         </button>
                                     )}
                                     {homeworkId && (

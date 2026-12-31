@@ -57,6 +57,8 @@ function examTask({
     return { note: 'نجحت فيه', action: 'راجع إجاباتك', done: true };
   if (isExamLocked)
     return { note: examLockedReason || 'هيتفتح بعد ما تخلص اللي قبله' };
+  if (examStatus === 'PendingReview')
+    return { note: 'المقالي لسه قيد التصحيح', action: 'تابع التصحيح' };
   if (examStatus === 'Failed')
     return { note: 'ماعدّتش المرة اللي فاتت', action: 'امتحن تاني' };
   if (examStatus === 'InProgress')

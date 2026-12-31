@@ -38,6 +38,7 @@ export function LessonViewer({
     </Link>
   );
 
+  const pendingExam = lesson.examStatus === 'PendingReview';
   if (lesson.isLocked) {
     return (
       <div className="mx-auto max-w-3xl rounded-2xl border border-[var(--admin-border)] bg-[var(--admin-card)] p-5 sm:p-8">
@@ -128,6 +129,7 @@ export function LessonViewer({
               homeworkPassed={lesson.homeworkPassed}
               examId={lesson.examId}
               examPassed={lesson.examPassed}
+              examPending={pendingExam}
               isExamLocked={lesson.isExamLocked}
               examLockedReason={lesson.examLockedReason}
               lessonPrice={lesson.price}
@@ -167,6 +169,10 @@ export function LessonViewer({
                   <span className="rounded-full bg-gray-100 dark:bg-gray-800 px-3 py-1 text-xs font-black text-gray-500 dark:text-gray-400">
                     مغلق 🔒
                   </span>
+                ) : pendingExam ? (
+                  <span className="rounded-full bg-amber-100 dark:bg-amber-900/40 px-3 py-1 text-xs font-black text-amber-700 dark:text-amber-400">
+                    قيد التصحيح
+                  </span>
                 ) : lesson.examStatus === 'Failed' ? (
                   <span className="rounded-full bg-red-100 dark:bg-red-900/40 px-3 py-1 text-xs font-black text-red-700 dark:text-red-400">
                     لم يتم الاجتياز ✗
@@ -186,6 +192,8 @@ export function LessonViewer({
                   ? 'لقد اجتزت هذا الاختبار بنجاح. يمكنك مراجعة إجاباتك ونتائجك.'
                   : lesson.isExamLocked
                   ? lesson.examLockedReason || 'هذا الاختبار مغلق حالياً.'
+                  : pendingExam
+                  ? 'تم تسليم الامتحان. ستظهر النتيجة النهائية بعد تصحيح المقالي.'
                   : lesson.examStatus === 'Failed'
                   ? 'لقد حصلت على درجة أقل من درجة النجاح في محاولتك السابقة. يمكنك إعادة المحاولة لتحسين نتيجتك واجتياز الدرس.'
                   : lesson.examStatus === 'InProgress'
@@ -207,6 +215,8 @@ export function LessonViewer({
               >
                 {lesson.examPassed
                   ? 'راجع الامتحان'
+                  : pendingExam
+                  ? 'تابع حالة التصحيح'
                   : lesson.examStatus === 'Failed'
                   ? 'إعادة الاختبار الآن'
                   : lesson.examStatus === 'InProgress'
